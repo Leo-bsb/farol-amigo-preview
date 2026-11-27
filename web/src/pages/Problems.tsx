@@ -35,14 +35,23 @@ export function Problems() {
 
   const problems = data?.problems ?? [];
   const visibleProblems =
-    typeFilter === "all" ? problems : problems.filter((problem) => problem.type === typeFilter);
+    typeFilter === "all"
+      ? problems
+      : problems.filter((problem) =>
+          typeFilter === "compound"
+            ? problem.type === "compound"
+            : problem.signals.includes(typeFilter),
+        );
 
   const totalCount = data?.summary.total ?? 0;
   const openCount = data?.summary.open ?? 0;
   const monitoringCount = Math.max(0, totalCount - openCount);
 
   function countOf(type: ProblemType): number {
-    return data?.summary.byType.find((item) => item.type === type)?.count ?? 0;
+    if (type === "compound") {
+      return data?.summary.byType.find((item) => item.type === "compound")?.count ?? 0;
+    }
+    return problems.filter((problem) => problem.signals.includes(type)).length;
   }
 
   function handleRefresh() {

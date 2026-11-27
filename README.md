@@ -1,0 +1,806 @@
+# Farol Amigo
+
+> Toda segunda, 7h, os 5 alunos que você precisa ligar.
+
+Radar de retenção para academias e escolas de cursos. Lê frequência e pagamentos, calcula
+risco de evasão com seis sinais explicáveis e entrega uma fila curta de ligações com
+roteiro pronto. Para cada aluno mapeado, gera também uma abordagem de contenção:
+estratégia, oferta, objeções, follow-up e mensagem de WhatsApp pronta.
+
+**Projeto de demonstração:** todos os dados são fictícios (Faker pt-BR + seed determinístico).
+Nenhuma mensagem é enviada automaticamente para o aluno.
+
+---
+
+## Sumário
+
+1. [O que o produto faz](#o-que-o-produto-faz)
+2. [Requisitos](#requisitos)
+3. [Começando em 5 minutos](#começando-em-5-minutos)
+4. [Como rodar](#como-rodar)
+5. [Demonstrações](#demonstrações)
+6. [Variáveis de ambiente](#variáveis-de-ambiente)
+7. [Scripts](#scripts)
+8. [Como testar](#como-testar)
+9. [Roteiro manual de aceite](#roteiro-manual-de-aceite)
+10. [API rápida](#api-rápida)
+11. [Estrutura do projeto](#estrutura-do-projeto)
+12. [Dados, reset e limpeza](#dados-reset-e-limpeza)
+13. [Custo e performance](#custo-e-performance)
+14. [O que é real, fictício e fora de escopo](#o-que-é-real-fictício-e-fora-de-escopo)
+15. [Roadmap e documentação](#roadmap-e-documentação)
+16. [Problemas comuns](#problemas-comuns)
+
+---
+
+## O que o produto faz
+
+- **Camada de nicho:** academia é o foco comercial atual; escola de idiomas usa o mesmo
+  motor com vocabulário, benchmark e rótulos próprios.
+- **Motor de risco explicável:** seis sinais (recência, queda de frequência, pagamento,
+  tempo de casa, troca de horário, avaliação) com pesos ajustáveis.
+- **Fila curta:** o dashboard mostra até 8 alunos priorizados por exposição
+  (`score × valor em risco`), diversificando motivos.
+- **Ficha do aluno:** histórico, frequência, pagamentos, timeline e ações.
+- **Abordagem de contenção:** por aluno, com estratégia, ângulo de marketing, oferta,
+  melhor horário, objeções, follow-up D+2/D+5/D+7 e mensagem pronta.
+- **WhatsApp manual:** link `wa.me` abre o WhatsApp do gestor com o texto preenchido. O
+  envio é humano; o sistema só registra o contato depois.
+- **Follow-up:** quem foi contatado há 2+ dias e não voltou aparece na aba Follow-up e no
+  e-mail de segunda.
+- **Recuperação:** alunos distintos contatados, recuperados, conversão por motivo e por
+  canal, valor salvo e retorno sobre o plano Farol.
+- **E-mail de segunda:** o produto principal. Chega com 5 nomes, roteiro, estratégia,
+  link de WhatsApp e seção de retomada.
+- **Calculadora pública:** na landing, mostra quantos alunos e quanto de receita saem por
+  mês e quantos recuperados pagam o plano.
+
+## Requisitos
+
+| Item | Mínimo |
+|---|---|
+| Node.js | **22.5+** (o banco usa `node:sqlite` nativo) |
+| npm | 10+ |
+| Navegador | Chrome, Edge ou Firefox atualizados |
+| Edge (opcional) | Necessário para `qa:ui` e `qa:flow` (usa `msedge` via `playwright-core`) |
+
+Confira:
+
+```bash
+node -v
+npm -v
+```
+
+> Se aparecer erro de `node:sqlite`, a versão do Node está antiga. Atualize para 22.5+.
+
+## Começando em 5 minutos
+
+```bash
+npm install
+npm run seed
+npm run dev
+```
+
+Abra <http://localhost:5173>, escolha **Academia Movimento** ou **Idiomas Horizonte** e
+clique em **Hoje**.
+
+O `seed` cria `server/data/farol.db` com duas organizações, **1.660 alunos no banco**
+(1.300 ativos e 360 cancelados) e histórico de 180 dias.
+O `dev` sobe a API em `:3333` e o Vite em `:5173` (o Vite faz proxy de `/api` para `:3333`).
+
+Para rodar como produção local (um único servidor):
+
+```bash
+npm run build
+npm start
+```
+
+Abra <http://localhost:3333>.
+
+## Como rodar
+
+### Desenvolvimento
+
+```bash
+npm run dev
+```
+
+- Interface: <http://localhost:5173>
+- API: <http://localhost:3333/api>
+- Hot reload no servidor (`tsx watch`) e no front (Vite).
+
+### Produção local
+
+```bash
+npm run build
+npm start
+```
+
+- Interface + API: <http://localhost:3333>
+- O Express serve `web/dist` e devolve `index.html` para rotas do SPA.
+- Assets com hash recebem cache imutável; `index.html` fica `no-cache`.
+
+### Porta diferente
+
+PowerShell:
+
+```powershell
+$env:PORT="3400"; $env:SCHEDULER="off"; npm start
+```
+
+Bash:
+
+```bash
+PORT=3400 SCHEDULER=off npm start
+```
+
+> O Vite em desenvolvimento faz proxy fixo para `:3333`. Se mudar a porta da API no dev,
+> ajuste `web/vite.config.ts` ou mantenha `3333`.
+
+## Demonstrações
+
+| Organização | Segmento | Alunos ativos | Unidades | Cidade |
+|---|---|---|---|---|
+| Academia Movimento | Academia | ~780 | 2 | Curitiba |
+| Idiomas Horizonte | Escola de idiomas | ~520 | 1 | Curitiba |
+
+Não há senha. A autenticação de demonstração usa `Authorization: Bearer demo:<orgId>`.
+
+## Estratégia de nicho
+
+O produto é **um microSaaS vertical multi-nicho**, não um projeto sob medida por empresa.
+
+- **Academia é o foco comercial atual.**
+- **Escola de idiomas** é o segundo pack, já usando o mesmo motor.
+- O que muda por nicho: vocabulário, benchmark de churn, rótulos de avaliação, copy da
+  landing e templates de abordagem.
+- O que não muda: motor de risco, fila, e-mail, ações, recuperação e modelo de dados.
+
+Packs ficam em `shared/niches.ts`; a organização escolhe o pack pelo `segment`.
+Nenhum cliente precisa de fork de código.
+
+## Variáveis de ambiente
+
+Todas são opcionais: o app funciona sem `.env`. Copie o exemplo se quiser configurar:
+
+```bash
+cp .env.example .env
+```
+
+| Variável | Padrão | Para que serve |
+|---|---|---|
+| `PORT` | `3333` | Porta da API/Express |
+| `SCHEDULER` | ligado | `off` desliga o agendador do e-mail |
+| `RESEND_API_KEY` | vazio | Com chave, envia e-mail real pelo Resend; sem chave, grava prévia em disco |
+| `EMAIL_FROM` | `Farol Amigo <farol@farolamigo.com.br>` | Remetente verificado no Resend |
+| `APP_URL` | `http://localhost:3333` | URL usada nos links do e-mail |
+| `SEED` | `20261126` | Semente do gerador fictício |
+| `SEED_DATE` | hoje | Data de referência do seed (`AAAA-MM-DD`) |
+| `FAROL_DB_PATH` | `server/data/farol.db` | Caminho alternativo do SQLite (usado por testes) |
+| `NODE_ENV` | — | `production` bloqueia `/api/admin/reseed` com a configuração atual |
+| `BASE_URL` | detecta `:3334`/`:3333` | URL usada pelo smoke `npm run qa` |
+| `UI_BASE_URL` | `http://localhost:3333` | URL usada por `qa:ui` e `qa:flow` |
+
+> Em produção real, `RESEND_API_KEY` é opcional apenas para o modo demonstração. O modo
+> prévia **não envia e-mail**; ele grava HTML/TXT em `server/data/outbox/`.
+
+## Scripts
+
+| Script | Precisa de servidor? | O que faz |
+|---|---|---|
+| `npm run setup` | não | `npm install` + `npm run seed` |
+| `npm run seed` | não | Recria o banco fictício (idempotente) |
+| `npm run dev` | — | API + Vite em paralelo |
+| `npm run build` | não | Build do front em `web/dist` |
+| `npm start` | — | API + build na porta configurada |
+| `npm run typecheck` | não | TypeScript do servidor e do front |
+| `npm run qa` | **sim** | Smoke de todos os endpoints (41 checks) |
+| `npm run qa:niche` | não | Integridade dos packs de nicho (7 checks) |
+| `npm run qa:outreach` | não | Testes puros de telefone, `wa.me`, planos e campanha (15 checks) |
+| `npm run qa:scheduler` | não | Guardas de duplo disparo do e-mail (7 checks, banco temporário) |
+| `npm run qa:ui` | **sim** | 13 screenshots com Edge; valida overflow, console e estados |
+| `npm run qa:flow` | **sim** | 15 passos funcionais na UI; restaura o seed no fim |
+
+---
+
+## Como testar
+
+### Antes de começar
+
+1. Instale e semeie:
+
+```bash
+npm install
+npm run seed
+```
+
+2. Para os testes de API/UI, gere o build e suba o servidor em outro terminal:
+
+```bash
+npm run build
+```
+
+PowerShell:
+
+```powershell
+$env:SCHEDULER="off"; $env:PORT="3333"; npm start
+```
+
+Bash:
+
+```bash
+SCHEDULER=off PORT=3333 npm start
+```
+
+3. Confirme que a API respondeu:
+
+PowerShell:
+
+```powershell
+Invoke-RestMethod http://localhost:3333/api/health | ConvertTo-Json
+```
+
+Bash:
+
+```bash
+curl http://localhost:3333/api/health
+```
+
+Resposta esperada: `status: "ok"`, duas organizações e 1.660 alunos.
+
+> **Atenção:** `npm run qa` e `npm run qa:flow` criam ações, importam CSV e podem alterar o
+> banco. Ambos restauram o seed no final. Não rode contra um banco com dados reais.
+
+---
+
+### 1. Testes rápidos (sem servidor)
+
+```bash
+npm run typecheck
+npm run qa:niche
+npm run qa:outreach
+npm run qa:scheduler
+```
+
+O que esperar:
+
+| Comando | Resultado esperado |
+|---|---|
+| `npm run typecheck` | exit 0, sem erros |
+| `npm run qa:niche` | 7/7 PASS |
+| `npm run qa:outreach` | 15/15 PASS |
+| `npm run qa:scheduler` | 7/7 PASS |
+
+`qa:scheduler` cria um banco temporário, força o horário do e-mail, testa duplo disparo e
+apaga os arquivos temporários no fim. Não precisa de servidor.
+
+---
+
+### 2. Smoke de API
+
+Com o servidor no ar:
+
+```bash
+npm run qa
+```
+
+O script procura primeiro `:3334` e, se não houver servidor, usa `:3333`. Para apontar
+explicitamente:
+
+PowerShell:
+
+```powershell
+$env:BASE_URL="http://localhost:3333"; npm run qa
+```
+
+Bash:
+
+```bash
+BASE_URL=http://localhost:3333 npm run qa
+```
+
+Resultado esperado: **41/41 PASS**. Ele cobre:
+
+- autenticação demo e isolamento entre organizações;
+- dashboard, fila, busca, paginação, detalhe do aluno;
+- ações `call` e `whatsapp`;
+- análises de mapa e recuperação;
+- configurações e recálculo de pesos;
+- importação CSV (preview + commit);
+- e-mail (settings, preview, envio em prévia, log, validações);
+- `/outreach/plan` nas faixas alto+médio e só alto;
+- reseed final.
+
+---
+
+### 3. Testes visuais com Edge
+
+Com o servidor e o build no ar:
+
+PowerShell:
+
+```powershell
+$env:UI_BASE_URL="http://localhost:3333"; npm run qa:ui
+```
+
+Bash:
+
+```bash
+UI_BASE_URL=http://localhost:3333 npm run qa:ui
+```
+
+Resultado esperado: **13/13 telas OK**, 0 overflow horizontal e 0 erro de console.
+As imagens ficam em `server/data/qa/`:
+
+- `landing.png` — inclui a calculadora de exposição;
+- `entrar.png`;
+- `app-hoje.png`;
+- `app-aluno.png`;
+- `app-alunos.png`;
+- `app-abordagem.png`;
+- `app-mapa.png`;
+- `app-recuperacao.png` — inclui o banner de retorno do plano;
+- `app-ajustes.png`;
+- `app-mobile.png`;
+- `app-abordagem-mobile.png`;
+- `app-aluno-abordagem-mobile.png`;
+- `idiomas-app.png`.
+
+> O script usa o Edge instalado (`channel: "msedge"`). Se o Edge não estiver disponível,
+> instale-o ou adapte `server/scripts/screenshot.mjs` para outro canal.
+
+---
+
+### 4. Prova funcional na UI
+
+Com o servidor e o build no ar:
+
+PowerShell:
+
+```powershell
+$env:UI_BASE_URL="http://localhost:3333"; npm run qa:flow
+```
+
+Bash:
+
+```bash
+UI_BASE_URL=http://localhost:3333 npm run qa:flow
+```
+
+Resultado esperado: **15/15 PASS**. O roteiro cobre:
+
+1. abrir o roteiro na fila;
+2. registrar “Retornou” e conferir o toast/`lastAction`;
+3. abrir a ficha e alternar Resumo → Abordagem → Histórico → Financeiro → Ações;
+4. filtrar alunos por “Alto” e buscar um nome;
+5. abrir a Abordagem e clicar em **Registrar envio** de WhatsApp;
+6. alternar para a aba **Follow-up**;
+7. abrir Recuperação, conferir o ROI e alternar Motivo ↔ Canal;
+8. bloquear pesos somando 99;
+9. salvar pesos somando 100 e recalcular;
+10. abrir a prévia do e-mail e conferir o HTML;
+11. desativar, salvar e reativar as preferências de e-mail;
+12. recarregar e confirmar que as preferências persistem;
+13. enviar e-mail em modo prévia e conferir o histórico;
+14. importar CSV pela interface;
+15. confirmar que não houve erro de console.
+
+No fim, o script restaura o seed.
+
+---
+
+### 5. Suíte completa (copiar e colar)
+
+#### PowerShell (Windows)
+
+Terminal 1:
+
+```powershell
+cd D:\scripts\FarolAmigo
+npm install
+npm run typecheck
+npm run qa:niche
+npm run qa:outreach
+npm run qa:scheduler
+npm run seed
+npm run build
+
+$env:SCHEDULER="off"; $env:PORT="3333"; npm start
+```
+
+Terminal 2:
+
+```powershell
+cd D:\scripts\FarolAmigo
+$env:BASE_URL="http://localhost:3333"; npm run qa
+$env:UI_BASE_URL="http://localhost:3333"; npm run qa:ui
+$env:UI_BASE_URL="http://localhost:3333"; npm run qa:flow
+```
+
+#### Bash / macOS / Linux
+
+Terminal 1:
+
+```bash
+cd /caminho/FarolAmigo
+npm install
+npm run typecheck
+npm run qa:niche
+npm run qa:outreach
+npm run qa:scheduler
+npm run seed
+npm run build
+
+SCHEDULER=off PORT=3333 npm start
+```
+
+Terminal 2:
+
+```bash
+cd /caminho/FarolAmigo
+BASE_URL=http://localhost:3333 npm run qa
+UI_BASE_URL=http://localhost:3333 npm run qa:ui
+UI_BASE_URL=http://localhost:3333 npm run qa:flow
+```
+
+Ao final, encerre o servidor com `Ctrl+C` e confira se a porta ficou livre:
+
+PowerShell:
+
+```powershell
+Get-NetTCPConnection -LocalPort 3333 -ErrorAction SilentlyContinue
+```
+
+Bash:
+
+```bash
+lsof -i :3333
+```
+
+---
+
+### 6. Interpretando os resultados
+
+| Sinal | Significado |
+|---|---|
+| `PASS` / `OK` | Verificação passou |
+| `FAIL` em `qa` | Contrato, banco ou regra de negócio quebrou; o detalhe mostra o campo |
+| `FAIL` em `qa:ui` | Erro de console, overflow, skeleton preso ou texto de erro na tela |
+| `FAIL` em `qa:flow` | Um passo de UI não completou; há screenshot `flow-falha-N.png` |
+| `Nenhum servidor respondeu` | Suba `npm start` ou aponte `BASE_URL` |
+| `skeleton ainda visível` | API lenta/indisponível; confira `/api/health` |
+| `overflow horizontal` | Regressão de layout; veja o PNG da tela |
+
+Os números de checks podem mudar quando novos testes forem adicionados. Use os valores
+acima como referência da versão atual.
+
+---
+
+## Roteiro manual de aceite
+
+Se quiser validar sem scripts, siga esta ordem.
+
+### 1. Landing e calculadora
+
+1. Abra <http://localhost:3333>.
+2. Role até **Preço**.
+3. Mova os sliders de alunos, mensalidade e churn.
+4. Confira:
+   - alunos perdidos/mês e receita perdida/mês mudam na hora;
+   - “quantos alunos recuperados pagam o plano” é recalculado;
+   - o CTA “Ver a fila com meus números” leva para `/entrar`.
+5. Não deve haver erro no console (F12).
+
+### 2. Entrar e Hoje
+
+1. Abra `/entrar`, escolha **Academia Movimento**.
+2. Em **Hoje**, confira os cards de risco, churn, recuperação e a fila de 8 alunos.
+3. Clique em **Ver roteiro** em um aluno.
+4. Use os botões **Ligou**, **Retornou**, **Sem resposta** e **Registrar ação**.
+5. Use os atalhos `J`/`K` para navegar, `Enter` para abrir a ficha e `R` para registrar
+   retorno.
+6. Abra a ficha e confira as abas **Resumo**, **Abordagem**, **Histórico**,
+   **Financeiro** e **Ações**.
+
+### 3. Abordagem, WhatsApp e follow-up
+
+1. Abra **Abordagem** no menu.
+2. Confira o resumo da campanha, valor em jogo e sequência da semana.
+3. Filtre por **Alto + médio** / **Só alto**.
+4. Em um card, confira estratégia, ângulo, oferta, melhor horário, objeções e follow-up.
+5. Clique em **Abrir no WhatsApp**:
+   - deve abrir `wa.me` com a mensagem preenchida;
+   - nada é enviado automaticamente.
+6. Clique em **Registrar envio**:
+   - aparece o toast “Contato por WhatsApp registrado.”;
+   - o card/ficha passa a ter uma ação `whatsapp`.
+7. Clique em **Follow-up**:
+   - devem aparecer contatos com 2+ dias sem retorno;
+   - quem foi registrado agora não deve aparecer.
+8. Abra a ficha de um aluno e use **Registrar ação**:
+   - escolha o canal **WhatsApp** ou **Ligação**;
+   - escolha o desfecho e salve.
+
+### 4. Recuperação e ROI
+
+1. Abra **Recuperação**.
+2. Alterne 30 / 60 / 90 dias.
+3. Confira o banner **Retorno do Farol**:
+   - valor recuperado;
+   - custo do plano no período;
+   - múltiplo de retorno e saldo.
+4. Alterne **Motivo** ↔ **Canal** na tabela.
+5. Confira se a linha **WhatsApp** aparece e se a soma dos canais faz sentido.
+6. Confira as últimas ações (ligação, WhatsApp, e-mail, visita).
+
+### 5. E-mail de segunda
+
+1. Abra **Ajustes**.
+2. Vá até **E-mail de segunda**.
+3. Clique em **Ver prévia**.
+4. Confira no iframe:
+   - 5 alunos;
+   - valor em jogo;
+   - roteiro e estratégia;
+   - botão **Abrir WhatsApp com a mensagem pronta**;
+   - seção **Retomar contato**.
+5. Clique em **Enviar agora**:
+   - sem `RESEND_API_KEY`, o modo é prévia;
+   - o HTML/TXT é gravado em `server/data/outbox/`;
+   - o histórico mostra `PRÉVIA`.
+6. Confira se os links do e-mail apontam para `APP_URL`.
+
+### 6. Ajustes, pesos e CSV
+
+1. Em **Ajustes**, altere um peso para somar 99:
+   - o botão de salvar deve ficar desabilitado;
+   - a mensagem “A soma está em 99 de 100.” deve aparecer.
+2. Volte a soma para 100 e salve:
+   - os scores são recalculados;
+   - o toast confirma.
+3. Importe `docs/exemplos/alunos-exemplo.csv`:
+   - veja o preview, o mapeamento e os avisos;
+   - confirme o commit;
+   - confira o histórico de importações.
+
+### 7. Mobile
+
+1. Abra o DevTools e use 390 × 844.
+2. Confira:
+   - navegação horizontal no topo;
+   - cards empilhados;
+   - fila sem overflow;
+   - ficha com rodapé de WhatsApp, Ligar e Registrar;
+   - calculadora da landing empilhada.
+
+---
+
+## API rápida
+
+Base: `http://localhost:3333/api`
+
+### Autenticação demo
+
+```bash
+curl -X POST http://localhost:3333/api/auth/demo \
+  -H "Content-Type: application/json" \
+  -d '{"orgId":"acad-movimento"}'
+```
+
+PowerShell:
+
+```powershell
+$session = Invoke-RestMethod -Method Post http://localhost:3333/api/auth/demo `
+  -ContentType "application/json" `
+  -Body '{"orgId":"acad-movimento"}'
+$headers = @{ Authorization = "Bearer $($session.token)" }
+```
+
+O token resultante é `demo:acad-movimento`.
+
+### Endpoints principais
+
+| Método | Rota | O que retorna |
+|---|---|---|
+| `GET` | `/api/health` | status, organizações, alunos, snapshot |
+| `GET` | `/api/dashboard` | cards, fila de 8, churn, turmas |
+| `GET` | `/api/risk/queue?band=high&limit=10` | fila |
+| `GET` | `/api/students?page=1&pageSize=25` | base paginada |
+| `GET` | `/api/students/:id` | ficha completa |
+| `POST` | `/api/actions` | registra ação (`call`, `whatsapp`, `email`, `visit`) |
+| `GET` | `/api/outreach/plan?limit=10` | planos de abordagem |
+| `GET` | `/api/analytics/map` | mapa de evasão |
+| `GET` | `/api/analytics/recovery?days=30` | recuperação + ROI + canais |
+| `GET` | `/api/emails/preview` | HTML/texto do e-mail |
+| `POST` | `/api/emails/send` | envia (ou grava prévia) |
+| `GET` | `/api/settings` | pesos, limites, importações |
+| `POST` | `/api/import/preview` | valida CSV |
+| `POST` | `/api/import/commit` | importa CSV |
+
+Exemplo de plano de abordagem:
+
+```powershell
+Invoke-RestMethod "http://localhost:3333/api/outreach/plan?limit=3" -Headers $headers |
+  ConvertTo-Json -Depth 5
+```
+
+Exemplo de ação WhatsApp:
+
+```powershell
+$student = (Invoke-RestMethod "http://localhost:3333/api/risk/queue?limit=1" -Headers $headers).items[0]
+Invoke-RestMethod -Method Post http://localhost:3333/api/actions -Headers $headers `
+  -ContentType "application/json" `
+  -Body (@{ studentId = $student.id; kind = "whatsapp"; outcome = "reached"; note = "Mensagem enviada pelo WhatsApp." } | ConvertTo-Json)
+```
+
+Contrato completo: [`shared/contracts.ts`](shared/contracts.ts) e [`docs/API.md`](docs/API.md).
+
+---
+
+## Estrutura do projeto
+
+```
+FarolAmigo/
+├─ shared/contracts.ts          # tipos de API (fonte única de verdade)
+├─ shared/niches.ts             # packs de nicho: academia (padrão) e escola
+├─ server/
+│  ├─ src/index.ts              # Express, compressão, cache, rotas, estático
+│  ├─ src/db/schema.sql         # DDL idempotente
+│  ├─ src/db/client.ts          # conexão, migrate e migração de actions.kind
+│  ├─ src/db/seed.ts            # gerador de dados fictícios
+│  ├─ src/services/scoring.ts   # motor de risco
+│  ├─ src/services/niche.ts     # resolve o pack da organização
+│  ├─ src/services/outreach.ts  # estratégia, oferta, wa.me
+│  ├─ src/services/students.ts  # fila em lote, ficha, follow-up
+│  ├─ src/services/analytics.ts # dashboard, mapa, recuperação, ROI
+│  ├─ src/services/email.ts     # digest semanal
+│  ├─ src/routes/*.ts           # endpoints
+│  └─ scripts/                  # smoke, scheduler, screenshots, flow
+├─ web/
+│  ├─ src/pages/                # Landing, Hoje, Alunos, Abordagem, Mapa, Recuperação, Ajustes
+│  ├─ src/components/           # design system + abordagem/WhatsApp
+│  ├─ src/lib/                  # API, hooks, formatadores, sessão
+│  └─ vite.config.ts            # aliases, proxy, code splitting
+├─ docs/                        # arquitetura, API, marca, QA, plano SaaS
+└─ package.json
+```
+
+## Dados, reset e limpeza
+
+- Banco padrão: `server/data/farol.db`.
+- O seed é determinístico: `SEED=20261126`.
+- `SEED_DATE` controla a data de referência. Sem ele, usa o dia corrente — por isso números
+  de churn e fila podem variar de uma data para outra.
+- Para recriar do zero:
+
+PowerShell:
+
+```powershell
+# pare o servidor primeiro
+Remove-Item server\data\farol.db* -Force -ErrorAction SilentlyContinue
+npm run seed
+```
+
+Bash:
+
+```bash
+# pare o servidor primeiro
+rm -f server/data/farol.db*
+npm run seed
+```
+
+- Prévia de e-mail: `server/data/outbox/`.
+- Screenshots de QA: `server/data/qa/`.
+- O banco e os artefatos de dados são gerados e não entram no Git.
+
+## Prévia estática (GitHub Pages)
+
+Para apresentar a parceiros sem subir API/banco, existe um modo de demo estática. O
+GitHub Pages serve o front; um snapshot real do seed é carregado como JSON e o cliente de
+demo responde às mesmas rotas em memória.
+
+- Cobre a **Academia Movimento** (foco atual) com 107 alunos acionáveis, fichas e
+  abordagem.
+- Ações, e-mail, pesos e importação são **simulados** e não persistem.
+- O selo “Prévia estática · dados fictícios” aparece no canto da tela.
+- Usa `HashRouter`, então as rotas ficam `/#/app`, `/#/app/abordagem` etc.
+
+Gerar e testar localmente:
+
+```powershell
+npm run seed
+npm run demo:data
+$env:VITE_STATIC_DEMO="1"; $env:VITE_BASE_PATH="/farol-amigo-preview/"; npm run build
+$env:VITE_BASE_PATH="/farol-amigo-preview/"; npx vite preview --config web/vite.config.ts --port 4173
+```
+
+Abra <http://localhost:4173/farol-amigo-preview/>.
+
+> O snapshot (`web/public/demo-data.json`) contém apenas dados fictícios do seed. Não use
+> esse modo para dados reais de cliente.
+
+## Custo e performance
+
+- Rotas do app usam `React.lazy` + `Suspense`; a landing não baixa o chunk de gráficos
+  (~397 kB).
+- Entry inicial ~102 kB + React ~166 kB; CSS ~62 kB. O primeiro carregamento da landing
+  fica perto de 100 kB gzip.
+- `compression()` no Express e cache imutável para assets com hash.
+- Fila com quatro consultas por página, não quatro por aluno.
+- O motor de abordagem é puro e roda em memória.
+- Testes de carga e cache de `outreach` por snapshot ficam para bases maiores.
+
+## O que é real, fictício e fora de escopo
+
+**Real:** motor de risco, modelo de dados, fluxos, UI, e-mail, importação CSV, métricas,
+testes e migrações.
+
+**Fictício:** organizações, alunos, telefones, e-mails, pagamentos, ações e resultados.
+Os números de recuperação e payback da demonstração não são promessa comercial.
+
+**Fora de escopo por decisão de produto:**
+- login com senha e multiusuário real (hoje é seleção de organização demo);
+- cobrança/assinatura;
+- envio automático de mensagem para o aluno;
+- integração com ERP/catraca;
+- WhatsApp Cloud API.
+
+## Roadmap e documentação
+
+- [Arquitetura](docs/ARCHITECTURE.md) — stack, motor de risco, abordagem, custo.
+- [API](docs/API.md) — todos os endpoints e campos.
+- [Design](docs/DESIGN.md) — identidade e componentes.
+- [Marca](docs/BRAND.md) — tom de voz e copy aprovada.
+- [QA](docs/QA.md) — rodadas de teste e evidências.
+- [Plano SaaS](docs/PLANO-SAAS.md) — custo, conversão, retenção e roadmap 30/60/90.
+- [Time](docs/TEAM.md) — divisão de frentes.
+
+Próximos bloqueios de produção: Auth real, billing, Postgres/migrações, importação de
+histórico de presença e pagamentos, LGPD, rate limit, observabilidade e CI.
+Antes de abrir o pack de escola, valide o pack de academia com 3–5 pilotos pagos e
+meça ativação, contatos por semana, follow-up, recuperação e payback.
+
+## Problemas comuns
+
+**“Nenhum servidor respondeu” no `npm run qa`**
+Suba o servidor (`npm start`) ou aponte `BASE_URL` para a porta correta.
+
+**Porta 3333 ocupada**
+
+PowerShell:
+
+```powershell
+Get-NetTCPConnection -LocalPort 3333 -State Listen |
+  ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+```
+
+Ou use `PORT=3400` e ajuste `BASE_URL`/`UI_BASE_URL`.
+
+**`node:sqlite` não encontrado**
+Atualize o Node para 22.5+.
+
+**Banco travado ou inconsistente**
+Pare o servidor, apague `server/data/farol.db*` e rode `npm run seed`.
+
+**`qa:ui` falha ao abrir o navegador**
+O script usa o Edge instalado (`msedge`). Instale o Edge ou altere o canal em
+`server/scripts/screenshot.mjs`.
+
+**Acentos estranhos no terminal PowerShell**
+O JSON é UTF-8; o console pode estar em outra página de código. Use:
+
+```powershell
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+```
+
+**E-mail não sai**
+Sem `RESEND_API_KEY`, o modo é prévia e grava em `server/data/outbox/`. Para envio real,
+configure a chave e um domínio verificado no Resend.
+
+**Quero limpar o outbox**
+Apague os arquivos de `server/data/outbox/` com o servidor parado.
+
+---
+
+Feito para rodar localmente sem Docker, sem conta e sem rede. O deploy (Cloudflare Pages,
+Fly.io/Render, Supabase/Postgres) fica para a próxima etapa.

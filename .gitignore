@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.opencode/
+server/data/*.db
+server/data/*.db-journal
+server/data/*.db-wal
+server/data/*.db-shm
+server/data/qa/
+server/data/outbox/
+.env
+.env.local
+*.log
+.DS_Store

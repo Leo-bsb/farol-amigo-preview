@@ -7,6 +7,7 @@ import {
   CircleAlert,
   CircleCheckBig,
   CircleDot,
+  Radar,
   RotateCcw,
   TriangleAlert,
 } from "lucide-react";
@@ -16,7 +17,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { QueueRow } from "@/components/QueueRow";
 import { StatCard } from "@/components/StatCard";
 import { StudentDrawer } from "@/components/StudentDrawer";
-import { createAction, errorMessage, getDashboard } from "@/lib/api";
+import { createAction, errorMessage, getDashboard, getProblems } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useAsync, usePageTitle, useToast } from "@/lib/hooks";
 import { capitalize, nicheOf } from "@/lib/niche";
@@ -32,6 +33,7 @@ import {
 export function Today() {
   usePageTitle("Hoje");
   const dashboard = useAsync(() => getDashboard(), []);
+  const problems = useAsync(() => getProblems(7), []);
   const [params, setParams] = useSearchParams();
   const toast = useToast();
 
@@ -264,6 +266,33 @@ export function Today() {
           </>
         )}
       </div>
+
+      {problems.data && problems.data.summary.total > 0 ? (
+        <Link
+          to="/app/problemas"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 border border-beam-500/30 bg-beam-100/70 px-4 py-3 transition-colors hover:border-beam-500/60 hover:bg-beam-100"
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <Radar size={15} className="mt-0.5 shrink-0 text-beam-700" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-mono text-[8.5px] uppercase tracking-[0.16em] text-beam-700">
+                Antecipação · próximos 7 dias
+              </p>
+              <p className="mt-1 text-[12.5px] leading-snug text-ink-800">
+                <strong>{formatNumber(problems.data.summary.total)} problemas previstos</strong>
+                {" · "}
+                {formatBRL(problems.data.summary.impactCents)} em jogo
+                {" · "}
+                {formatNumber(problems.data.summary.open)} exigem ação agora
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[9px] uppercase tracking-[0.1em] text-beam-700">
+            Ver antecipação
+            <ChevronRight size={11} aria-hidden="true" />
+          </span>
+        </Link>
+      ) : null}
 
       {/* StatCards */}
       <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">

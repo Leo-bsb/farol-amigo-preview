@@ -40,10 +40,12 @@ lista curta com o que falar. As maiores oportunidades não estão em mais gráfi
 | Plataforma | Migração automática do CHECK de `actions` | Bancos antigos ganham `whatsapp` sem perder histórico |
 | Plataforma | Node `>=22.5` e `tsx` como dependência de runtime | Produção não quebra com `npm ci --omit=dev` |
 | Nicho | Camada `shared/niches.ts` com academia como padrão e escola como segundo pack | Vocabulário, benchmark e copy por nicho sem fork de código |
+| Antecipação | `GET /problems` + tela `/app/problemas`: evasão, inadimplência e treino deduplicados por aluno | Sai de “fila de alunos” para “fila de problemas com evidência, janela, impacto e ação” |
+| Briefing | E-mail de segunda com bloco “Problemas da semana” | O ritual semanal passa a entregar antecipação, não só a fila |
 
-Evidências: `docs/QA.md` (Rodada 5), `server/data/qa/landing.png`,
-`server/data/qa/app-recuperacao.png`, `flow-abordagem-whatsapp.png`,
-`flow-abordagem-followup.png` e `flow-recuperacao-canal.png`.
+Evidências: `docs/QA.md` (Rodada 7), `server/data/qa/app-problemas.png`,
+`server/data/qa/flow-problemas.png`, `app-recuperacao.png`,
+`flow-abordagem-whatsapp.png` e `flow-recuperacao-canal.png`.
 
 ## 2.1 Decisão de nicho: academia primeiro
 
@@ -59,6 +61,19 @@ multi-nicho com motor compartilhado:
 O pack vive em `shared/niches.ts`. O `segment` da organização escolhe o pack. Novo nicho
 é configuração + seed, não um novo backend. Customização por cliente só entra como
 enterprise add-on (SSO, integração, SLA), sem fork.
+
+## 2.2 O produto é o centro de problemas; o e-mail é o ritual
+
+O e-mail semanal sozinho é canal, não produto. A tela `/app/problemas` passa a ser a sala
+de controle:
+
+- **Ver:** o que está acontecendo;
+- **Antecipar:** o que vai acontecer em 7/30/90 dias, com evidência e confiança;
+- **Agir:** ação sugerida, dono e prazo;
+- **Provar:** impacto e resultado.
+
+O motor deduplica por aluno e cruza evasão, inadimplência e treino. O e-mail vira o
+briefing executivo de segunda.
 
 ## 3. Alavancas de custo (ordem de impacto)
 
@@ -138,6 +153,7 @@ enterprise add-on (SSO, integração, SLA), sem fork.
 - [x] Retorno do plano + conversão por canal
 - [x] Compressão, cache e code-split
 - [x] Camada de nicho com academia padrão
+- [x] Centro de problemas com evasão, inadimplência e treino
 - [ ] Onboarding de cobertura de dados
 - [ ] Preço real por contrato no banco
 - [ ] CI mínimo (typecheck + build + qa + qa:outreach)

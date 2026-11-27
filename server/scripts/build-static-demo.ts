@@ -21,6 +21,7 @@ import type {
   MapResponse,
   OrgSummary,
   OutreachPlanResponse,
+  ProblemCenterResponse,
   QueueItem,
   RecoveryResponse,
   SettingsResponse,
@@ -38,6 +39,7 @@ import {
   listEmailLog,
 } from "../src/services/email.js";
 import { getOutreachPlan } from "../src/services/outreach-plan.js";
+import { getProblemCenter } from "../src/services/problems.js";
 import { buildSettingsResponse } from "../src/services/settings.js";
 import {
   getStudentDetail,
@@ -60,6 +62,7 @@ interface StaticDemoData {
     all: OutreachPlanResponse;
     high: OutreachPlanResponse;
   };
+  problems: Record<string, ProblemCenterResponse>;
   students: {
     items: QueueItem[];
     total: number;
@@ -85,6 +88,11 @@ function main(): void {
 
   const outreachAll = getOutreachPlan(orgId, { limit: 100 });
   const outreachHigh = getOutreachPlan(orgId, { band: "high", limit: 100 });
+  const problems = {
+    "7": getProblemCenter(orgId, 7),
+    "30": getProblemCenter(orgId, 30),
+    "90": getProblemCenter(orgId, 90),
+  };
 
   // A prévia cobre a fila acionável (alto + médio), não a base inteira de 780
   // alunos. A lista e os detalhes são coerentes entre si.
@@ -117,6 +125,7 @@ function main(): void {
     map,
     recovery,
     outreach: { all: outreachAll, high: outreachHigh },
+    problems,
     students: { items: students, total: students.length },
     details,
     settings: buildSettingsResponse(orgId),

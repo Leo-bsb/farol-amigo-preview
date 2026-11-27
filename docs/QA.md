@@ -623,3 +623,75 @@ $env:UI_BASE_URL="http://localhost:3400"; npm run qa:flow
 6. **Importação continua igual.** A camada de nicho não resolve o histórico de presença e
    pagamentos; isso segue como prioridade de ativação real.
 
+---
+
+## 15. Rodada 7 — centro de problemas e antecipação
+
+**Data:** 27 de novembro de 2026
+**Escopo:** transformar a fila de alunos em **centro de problemas** com evasão,
+inadimplência e treino vencido; adicionar a tela Antecipação (7/30/90 dias), briefing no
+e-mail e o sinal de treino no seed. Trabalho em dupla: núcleo/API/e-mail por um agente,
+tela de Problemas por outro.
+
+### Resultado geral
+
+**Aceite atendido.** O produto agora mostra problemas deduplicados por aluno, com
+evidência, janela, impacto, confiança e ação. O e-mail deixou de ser apenas a fila e passou
+a carregar o bloco “Problemas da semana”.
+
+| Verificação | Resultado | Evidência |
+|---|---|---|
+| `npm run typecheck` | **PASS** | server + web, exit 0 |
+| `npm run qa` | **PASS** | **43/43**, incluindo 2 checks de `/problems` |
+| `npm run qa:scheduler` | **PASS** | 7/7 |
+| `npm run build` | **PASS** | entry 104,36 kB · charts 397,07 kB |
+| `npm run qa:ui` | **PASS** | **14/14** telas, incluindo `app-problemas.png` |
+| `npm run qa:flow` | **PASS** | **16/16**, incluindo Antecipação 30 dias |
+| `GET /problems?horizon=7` | **PASS** | 24 problemas · R$ 14.291 · 19 compostos |
+| `GET /emails/preview` | **PASS** | 24.585 B com bloco “Problemas da semana” |
+
+### O que foi construído
+
+- `Problem` / `ProblemCenterResponse` em `shared/contracts.ts`.
+- `server/src/services/problems.ts`: cruza churn, payment e training; deduplica por aluno;
+  gera evidências, janela 7/30/90, confiança, impacto e ações com dono/prazo.
+- `GET /problems?horizon=7|30|90`.
+- `training_plans` no schema e no seed (plano ativo, vencido ou ausente).
+- Tela **Antecipação** (`/app/problemas`) com horizonte, filtro por tipo, resumo, cards de
+  evidência/ação e abertura da ficha.
+- Banner de Antecipação na tela Hoje.
+- E-mail de segunda com bloco **Problemas da semana**.
+- Demo estática atualizada para incluir `/problems`.
+
+### Como reproduzir
+
+```powershell
+cd D:\scripts\FarolAmigo
+npm run typecheck
+npm run qa:niche
+npm run qa:outreach
+npm run qa:scheduler
+npm run seed
+npm run build
+
+$env:PORT="3400"; $env:SCHEDULER="off"; npm start
+
+$env:BASE_URL="http://localhost:3400"; npm run qa
+$env:UI_BASE_URL="http://localhost:3400"; npm run qa:ui
+$env:UI_BASE_URL="http://localhost:3400"; npm run qa:flow
+```
+
+### Riscos residuais
+
+1. **Treino é sinal, não prescrição.** Só `updated_at`/`status`/`instructor`; não há
+   biblioteca de exercícios nem edição de treino.
+2. **Importação de treino/pagamento ainda é limitada.** O seed cobre o demo; o CSV real
+   precisa evoluir para histórico de presença, treino e pagamentos.
+3. **Problemas fora da fila de risco** entram como `student: null`; a ficha abre pelo
+   `studentId`, mas o card não mostra score/risco.
+4. **`impactCents` é estimativa.** Soma valor em risco e atraso; não é previsão contábil.
+5. **Sem histórico de problemas.** O centro é calculado on-the-fly; ainda não há tabela
+   `problems` com status/resolução persistidos.
+6. **Alerta ainda é semanal.** O próximo passo é priorização diária e notificações de
+   problemas críticos.
+

@@ -8,6 +8,7 @@ import {
   Map,
   MapPin,
   MessageCircle,
+  Radar,
   RotateCcw,
   Search,
   Settings2,
@@ -27,6 +28,7 @@ const GROUPS = [
     label: "Operação",
     items: [
       { to: "/app", end: true, label: "Hoje", icon: ListChecks },
+      { to: "/app/problemas", end: false, label: "Antecipação", icon: Radar },
       { to: "/app/alunos", end: false, label: "Alunos", icon: Users },
       { to: "/app/abordagem", end: false, label: "Abordagem", icon: MessageCircle },
     ],

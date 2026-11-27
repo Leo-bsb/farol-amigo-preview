@@ -92,6 +92,39 @@ gestor com o texto preenchido; ele revisa e aperta enviar. O telefone é normali
 o formato internacional brasileiro (`55` + DDD + número) e números implausíveis (0800,
 DDD inválido, quantidade errada de dígitos) devolvem `whatsappUrl: null`.
 
+## Centro de problemas (antecipação)
+
+| Método | Rota | Query | Resposta |
+|---|---|---|---|
+| `GET` | `/problems` | `horizon?` (7) | `ProblemCenterResponse` |
+
+A rota cruza três sinais e devolve **um problema por aluno** (deduplicado):
+
+- `churn`: aluno na faixa alta/média do motor de risco;
+- `payment`: parcelas vencidas em aberto;
+- `training`: treino sem atualização há 21+ dias ou sem plano ativo.
+
+Se um aluno tem mais de um sinal, o problema vira `compound`. O `horizon` filtra a janela
+prevista (1–90 dias). A lista final é diversificada para não esconder inadimplência e
+treino atrás da evasão.
+
+Cada `Problem` contém:
+
+| Campo | Conteúdo |
+|---|---|
+| `type` | `churn`, `payment`, `training` ou `compound`. |
+| `title` / `summary` | O problema em linguagem de gestor. |
+| `predictedWindow` | Janela prevista (`label`, `start`, `end`, `days`). |
+| `confidence` | `low`, `medium` ou `high`. |
+| `impactCents` | Exposição estimada (valor em risco + atraso; treino isolado usa o plano). |
+| `evidence` | Sinais que sustentam a previsão. |
+| `actions` | O que fazer, com dono e prazo. |
+| `student` | `QueueItem` quando o aluno está na fila; `null` para casos operacionais fora dela. |
+
+O e-mail de segunda incorpora um bloco **Problemas da semana** com os principais casos.
+A tabela `training_plans` guarda apenas `updated_at`, `status` e `instructor`; o Farol não
+prescreve treino.
+
 ## Ações
 
 | Método | Rota | Corpo | Resposta |

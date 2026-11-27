@@ -15,6 +15,9 @@ const Students = lazy(() =>
 const Outreach = lazy(() =>
   import("@/pages/Outreach").then((module) => ({ default: module.Outreach })),
 );
+const Problems = lazy(() =>
+  import("@/pages/Problems").then((module) => ({ default: module.Problems })),
+);
 const MapPage = lazy(() =>
   import("@/pages/MapPage").then((module) => ({ default: module.MapPage })),
 );
@@ -108,6 +111,14 @@ export default function App() {
           element={
             <Page>
               <Outreach />
+            </Page>
+          }
+        />
+        <Route
+          path="problemas"
+          element={
+            <Page>
+              <Problems />
             </Page>
           }
         />

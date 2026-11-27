@@ -78,6 +78,16 @@ CREATE TABLE IF NOT EXISTS assessments (
   type        TEXT NOT NULL
 );
 
+-- Plano de treino: o Farol não prescreve série; só lê status/data para antecipar
+-- aluno sem acompanhamento.
+CREATE TABLE IF NOT EXISTS training_plans (
+  id          TEXT PRIMARY KEY,
+  student_id  TEXT NOT NULL REFERENCES students(id),
+  updated_at  TEXT NOT NULL,
+  status      TEXT NOT NULL CHECK (status IN ('active', 'stale')),
+  instructor  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS risk_scores (
   id                   TEXT PRIMARY KEY,
   org_id               TEXT NOT NULL REFERENCES organizations(id),
@@ -163,6 +173,7 @@ CREATE INDEX IF NOT EXISTS idx_enrollments_student        ON enrollments (studen
 CREATE INDEX IF NOT EXISTS idx_enrollments_class          ON enrollments (class_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_student_present ON attendance (student_id, present, date);
 CREATE INDEX IF NOT EXISTS idx_assessments_student_date   ON assessments (student_id, date);
+CREATE INDEX IF NOT EXISTS idx_training_plans_student      ON training_plans (student_id);
 CREATE INDEX IF NOT EXISTS idx_imports_org_created        ON imports (org_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_actions_student_created    ON actions (student_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_email_log_org_sent         ON email_log (org_id, sent_at DESC);

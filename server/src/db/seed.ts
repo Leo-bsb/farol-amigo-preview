@@ -457,6 +457,9 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
     const insertEnrollment = db.prepare(
       "INSERT INTO enrollments (id, student_id, class_id, started_at, ended_at) VALUES (?, ?, ?, ?, ?)",
     );
+    const insertTrainingPlan = db.prepare(
+      "INSERT INTO training_plans (id, student_id, updated_at, status, instructor) VALUES (?, ?, ?, ?, ?)",
+    );
 
     for (const org of ORGS) {
       const niche = NICHES[org.segment];
@@ -513,6 +516,17 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
           student.cancelledAt,
           student.cancelReason,
         );
+
+        if (student.status === "active" && chance(0.92)) {
+          const days = chance(0.18) ? int(28, 75) : int(2, 20);
+          insertTrainingPlan.run(
+            `trn_${student.id}`,
+            student.id,
+            addDays(reference, -days),
+            days > 21 ? "stale" : "active",
+            student.classes[0]?.instructor ?? "Equipe técnica",
+          );
+        }
       }
 
       for (const enrollment of build.enrollments) {

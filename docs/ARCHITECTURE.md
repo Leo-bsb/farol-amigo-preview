@@ -78,6 +78,7 @@ enrollments(id, student_id, class_id, started_at, ended_at)
 attendance(id, student_id, class_id, date, present)          -- rollup diário
 payments(id, student_id, due_date, paid_at, amount_cents, status)
 assessments(id, student_id, date, type)
+training_plans(id, student_id, updated_at, status, instructor)  -- status: active | stale
 risk_scores(id, org_id, student_id, snapshot_date, score, band,
             reasons_json, value_at_risk_cents, created_at)
 actions(id, org_id, student_id, risk_score_id, kind, outcome, note,
@@ -224,6 +225,26 @@ netValueCents  = recoveredValueCents - planCostCents
 ```
 
 É uma leitura conservadora: valor mensal recuperado contra o custo do plano no período.
+
+## Centro de problemas (antecipação)
+
+O produto não é uma fila de alunos; é uma fila de **problemas** com evidência, janela,
+impacto e ação. O e-mail é o ritual de segunda; a tela `/app/problemas` é a sala de
+controle.
+
+O motor cruza:
+
+- **churn**: risco de evasão já calculado pelo scoring;
+- **payment**: parcelas vencidas em aberto;
+- **training**: `training_plans` sem atualização há 21+ dias ou ausente.
+
+Cada aluno gera no máximo um problema. Se tiver mais de um sinal, `type = compound`.
+O `impactCents` soma valor em risco + atraso; treino isolado usa o valor do plano para não
+inflar a conta. A lista é diversificada por tipo e por janela (7/30/90 dias) para não
+mostrar 24 casos de evasão e esconder cobrança/treino.
+
+O `training_plans` é deliberadamente leve: o Farol lê data/status/instrutor e não prescreve
+série. O limite de produto é ser camada de risco, não app de treino.
 
 ## Dados fictícios (seed)
 

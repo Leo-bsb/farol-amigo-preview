@@ -142,6 +142,78 @@ export interface OutreachPlanResponse {
   items: QueueItem[];
 }
 
+/* ------------------------------------------------------------------ */
+/* Centro de problemas (antecipação)                                   */
+/* ------------------------------------------------------------------ */
+
+export type ProblemType = "churn" | "payment" | "training" | "compound";
+export type ProblemConfidence = "low" | "medium" | "high";
+export type ProblemStatus = "open" | "monitoring";
+export type ProblemActionKind = "contact" | "payment" | "training" | "review";
+
+export interface ProblemEvidence {
+  code: string;
+  label: string;
+  detail: string;
+  /** Pontuação/força do sinal quando aplicável. */
+  points?: number;
+}
+
+export interface ProblemAction {
+  title: string;
+  owner: string;
+  /** Data-limite sugerida em ISO (YYYY-MM-DD). */
+  dueAt: string;
+  kind: ProblemActionKind;
+}
+
+export interface ProblemSubject {
+  kind: "student" | "class" | "unit";
+  id: string;
+  label: string;
+}
+
+export interface Problem {
+  id: string;
+  type: ProblemType;
+  typeLabel: string;
+  subject: ProblemSubject;
+  title: string;
+  summary: string;
+  predictedWindow: {
+    label: string;
+    start: string;
+    end: string;
+    days: number;
+  };
+  confidence: ProblemConfidence;
+  impactCents: number;
+  evidence: ProblemEvidence[];
+  actions: ProblemAction[];
+  status: ProblemStatus;
+  studentId: string | null;
+  /** Sinais de base que compõem o problema (churn, payment, training). */
+  signals: ProblemType[];
+  /** Presente quando o problema é de aluno. Reaproveita a ficha/fila existente. */
+  student: QueueItem | null;
+}
+
+export interface ProblemSummary {
+  total: number;
+  open: number;
+  impactCents: number;
+  byType: { type: ProblemType; label: string; count: number; impactCents: number }[];
+}
+
+export interface ProblemCenterResponse {
+  org: OrgSummary;
+  horizonDays: number;
+  generatedAt: string;
+  headline: string;
+  summary: ProblemSummary;
+  problems: Problem[];
+}
+
 /**
  * Item da fila de ação ("Hoje").
  */

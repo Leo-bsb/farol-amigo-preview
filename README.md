@@ -2,10 +2,11 @@
 
 > Toda segunda, 7h, os 5 alunos que você precisa ligar.
 
-Radar de retenção para academias e escolas de cursos. Lê frequência e pagamentos, calcula
-risco de evasão com seis sinais explicáveis e entrega uma fila curta de ligações com
-roteiro pronto. Para cada aluno mapeado, gera também uma abordagem de contenção:
-estratégia, oferta, objeções, follow-up e mensagem de WhatsApp pronta.
+O Farol Amigo é um **antecipador de problemas** para academias. Lê frequência, pagamentos
+e acompanhamento de treino, cruza os sinais e mostra o que está acontecendo, o que vai
+acontecer, quanto está em jogo e o que fazer antes de virar prejuízo. Para cada aluno
+mapeado, gera também uma abordagem de contenção: estratégia, oferta, objeções, follow-up e
+mensagem de WhatsApp pronta.
 
 **Projeto de demonstração:** todos os dados são fictícios (Faker pt-BR + seed determinístico).
 Nenhuma mensagem é enviada automaticamente para o aluno.
@@ -22,17 +23,20 @@ Nenhuma mensagem é enviada automaticamente para o aluno.
 3. [Começando em 5 minutos](#começando-em-5-minutos)
 4. [Como rodar](#como-rodar)
 5. [Demonstrações](#demonstrações)
-6. [Variáveis de ambiente](#variáveis-de-ambiente)
-7. [Scripts](#scripts)
-8. [Como testar](#como-testar)
-9. [Roteiro manual de aceite](#roteiro-manual-de-aceite)
-10. [API rápida](#api-rápida)
-11. [Estrutura do projeto](#estrutura-do-projeto)
-12. [Dados, reset e limpeza](#dados-reset-e-limpeza)
-13. [Custo e performance](#custo-e-performance)
-14. [O que é real, fictício e fora de escopo](#o-que-é-real-fictício-e-fora-de-escopo)
-15. [Roadmap e documentação](#roadmap-e-documentação)
-16. [Problemas comuns](#problemas-comuns)
+6. [Estratégia de nicho](#estratégia-de-nicho)
+7. [Antecipação e centro de problemas](#antecipação-e-centro-de-problemas)
+8. [Variáveis de ambiente](#variáveis-de-ambiente)
+9. [Scripts](#scripts)
+10. [Como testar](#como-testar)
+11. [Roteiro manual de aceite](#roteiro-manual-de-aceite)
+12. [API rápida](#api-rápida)
+13. [Estrutura do projeto](#estrutura-do-projeto)
+14. [Dados, reset e limpeza](#dados-reset-e-limpeza)
+15. [Prévia estática (GitHub Pages)](#prévia-estática-github-pages)
+16. [Custo e performance](#custo-e-performance)
+17. [O que é real, fictício e fora de escopo](#o-que-é-real-fictício-e-fora-de-escopo)
+18. [Roadmap e documentação](#roadmap-e-documentação)
+19. [Problemas comuns](#problemas-comuns)
 
 ---
 
@@ -44,6 +48,9 @@ Nenhuma mensagem é enviada automaticamente para o aluno.
   tempo de casa, troca de horário, avaliação) com pesos ajustáveis.
 - **Fila curta:** o dashboard mostra até 8 alunos priorizados por exposição
   (`score × valor em risco`), diversificando motivos.
+- **Central de problemas:** cruza evasão, inadimplência e treino vencido em uma lista
+  deduplicada por aluno, com evidência, janela prevista, impacto, confiança e ação.
+- **Antecipação:** a tela `/app/problemas` mostra o que vai acontecer em 7, 30 e 90 dias.
 - **Ficha do aluno:** histórico, frequência, pagamentos, timeline e ações.
 - **Abordagem de contenção:** por aluno, com estratégia, ângulo de marketing, oferta,
   melhor horário, objeções, follow-up D+2/D+5/D+7 e mensagem pronta.
@@ -53,8 +60,9 @@ Nenhuma mensagem é enviada automaticamente para o aluno.
   e-mail de segunda.
 - **Recuperação:** alunos distintos contatados, recuperados, conversão por motivo e por
   canal, valor salvo e retorno sobre o plano Farol.
-- **E-mail de segunda:** o produto principal. Chega com 5 nomes, roteiro, estratégia,
-  link de WhatsApp e seção de retomada.
+- **Briefing de segunda:** o ritual de entrega. Chega com 5 nomes, roteiro, estratégia,
+  link de WhatsApp, follow-up e bloco de problemas da semana.
+- **E-mail de segunda:** continua sendo o hábito semanal; a sala de controle é o produto.
 - **Calculadora pública:** na landing, mostra quantos alunos e quanto de receita saem por
   mês e quantos recuperados pagam o plano.
 
@@ -162,6 +170,24 @@ O produto é **um microSaaS vertical multi-nicho**, não um projeto sob medida p
 Packs ficam em `shared/niches.ts`; a organização escolhe o pack pelo `segment`.
 Nenhum cliente precisa de fork de código.
 
+## Antecipação e centro de problemas
+
+A tela **Antecipação** (`/app/problemas`) é a sala de controle do gestor. Em vez de uma
+lista de alunos, ela mostra problemas com:
+
+- tipo (evasão, inadimplência, treino ou composto);
+- janela prevista (7, 30 ou 90 dias);
+- evidências que sustentam a previsão;
+- impacto estimado em R$;
+- confiança;
+- ações sugeridas com dono e prazo.
+
+O motor deduplica por aluno: um aluno com evasão + atraso + treino vencido aparece como
+**risco composto**, não como três alertas. O e-mail de segunda incorpora um bloco
+“Problemas da semana” com os principais casos.
+
+Endpoint: `GET /api/problems?horizon=7|30|90`.
+
 ## Variáveis de ambiente
 
 Todas são opcionais: o app funciona sem `.env`. Copie o exemplo se quiser configurar:
@@ -193,16 +219,17 @@ cp .env.example .env
 |---|---|---|
 | `npm run setup` | não | `npm install` + `npm run seed` |
 | `npm run seed` | não | Recria o banco fictício (idempotente) |
+| `npm run demo:data` | não | Gera o snapshot da prévia estática do GitHub Pages |
 | `npm run dev` | — | API + Vite em paralelo |
 | `npm run build` | não | Build do front em `web/dist` |
 | `npm start` | — | API + build na porta configurada |
 | `npm run typecheck` | não | TypeScript do servidor e do front |
-| `npm run qa` | **sim** | Smoke de todos os endpoints (41 checks) |
+| `npm run qa` | **sim** | Smoke de todos os endpoints (43 checks) |
 | `npm run qa:niche` | não | Integridade dos packs de nicho (7 checks) |
 | `npm run qa:outreach` | não | Testes puros de telefone, `wa.me`, planos e campanha (15 checks) |
 | `npm run qa:scheduler` | não | Guardas de duplo disparo do e-mail (7 checks, banco temporário) |
-| `npm run qa:ui` | **sim** | 13 screenshots com Edge; valida overflow, console e estados |
-| `npm run qa:flow` | **sim** | 15 passos funcionais na UI; restaura o seed no fim |
+| `npm run qa:ui` | **sim** | 14 screenshots com Edge; valida overflow, console e estados |
+| `npm run qa:flow` | **sim** | 16 passos funcionais na UI; restaura o seed no fim |
 
 ---
 
@@ -302,7 +329,7 @@ Bash:
 BASE_URL=http://localhost:3333 npm run qa
 ```
 
-Resultado esperado: **41/41 PASS**. Ele cobre:
+Resultado esperado: **43/43 PASS**. Ele cobre:
 
 - autenticação demo e isolamento entre organizações;
 - dashboard, fila, busca, paginação, detalhe do aluno;
@@ -332,7 +359,7 @@ Bash:
 UI_BASE_URL=http://localhost:3333 npm run qa:ui
 ```
 
-Resultado esperado: **13/13 telas OK**, 0 overflow horizontal e 0 erro de console.
+Resultado esperado: **14/14 telas OK**, 0 overflow horizontal e 0 erro de console.
 As imagens ficam em `server/data/qa/`:
 
 - `landing.png` — inclui a calculadora de exposição;
@@ -370,7 +397,7 @@ Bash:
 UI_BASE_URL=http://localhost:3333 npm run qa:flow
 ```
 
-Resultado esperado: **15/15 PASS**. O roteiro cobre:
+Resultado esperado: **16/16 PASS**. O roteiro cobre:
 
 1. abrir o roteiro na fila;
 2. registrar “Retornou” e conferir o toast/`lastAction`;
@@ -378,15 +405,16 @@ Resultado esperado: **15/15 PASS**. O roteiro cobre:
 4. filtrar alunos por “Alto” e buscar um nome;
 5. abrir a Abordagem e clicar em **Registrar envio** de WhatsApp;
 6. alternar para a aba **Follow-up**;
-7. abrir Recuperação, conferir o ROI e alternar Motivo ↔ Canal;
-8. bloquear pesos somando 99;
-9. salvar pesos somando 100 e recalcular;
-10. abrir a prévia do e-mail e conferir o HTML;
-11. desativar, salvar e reativar as preferências de e-mail;
-12. recarregar e confirmar que as preferências persistem;
-13. enviar e-mail em modo prévia e conferir o histórico;
-14. importar CSV pela interface;
-15. confirmar que não houve erro de console.
+7. abrir a **Antecipação**, conferir os problemas e alternar para 30 dias;
+8. abrir Recuperação, conferir o ROI e alternar Motivo ↔ Canal;
+9. bloquear pesos somando 99;
+10. salvar pesos somando 100 e recalcular;
+11. abrir a prévia do e-mail e conferir o HTML;
+12. desativar, salvar e reativar as preferências de e-mail;
+13. recarregar e confirmar que as preferências persistem;
+14. enviar e-mail em modo prévia e conferir o histórico;
+15. importar CSV pela interface;
+16. confirmar que não houve erro de console.
 
 No fim, o script restaura o seed.
 
@@ -524,7 +552,18 @@ Se quiser validar sem scripts, siga esta ordem.
    - escolha o canal **WhatsApp** ou **Ligação**;
    - escolha o desfecho e salve.
 
-### 4. Recuperação e ROI
+### 4. Antecipação e problemas
+
+1. Abra **Antecipação** no menu.
+2. Alterne o horizonte entre **7, 30 e 90 dias**.
+3. Confira o resumo: problemas previstos, valor em jogo, compostos e abertos.
+4. Filtre por **Evasão**, **Inadimplência**, **Treino** e **Compostos**.
+5. Abra um card com **2+ sinais**:
+   - veja evidências, janela prevista, confiança, impacto e ações com dono/prazo;
+   - clique em **Abrir ficha** para conferir o aluno.
+6. Confira se o e-mail de segunda agora traz o bloco **Problemas da semana**.
+
+### 5. Recuperação e ROI
 
 1. Abra **Recuperação**.
 2. Alterne 30 / 60 / 90 dias.
@@ -536,7 +575,7 @@ Se quiser validar sem scripts, siga esta ordem.
 5. Confira se a linha **WhatsApp** aparece e se a soma dos canais faz sentido.
 6. Confira as últimas ações (ligação, WhatsApp, e-mail, visita).
 
-### 5. E-mail de segunda
+### 6. E-mail de segunda
 
 1. Abra **Ajustes**.
 2. Vá até **E-mail de segunda**.
@@ -553,7 +592,7 @@ Se quiser validar sem scripts, siga esta ordem.
    - o histórico mostra `PRÉVIA`.
 6. Confira se os links do e-mail apontam para `APP_URL`.
 
-### 6. Ajustes, pesos e CSV
+### 7. Ajustes, pesos e CSV
 
 1. Em **Ajustes**, altere um peso para somar 99:
    - o botão de salvar deve ficar desabilitado;
@@ -566,7 +605,7 @@ Se quiser validar sem scripts, siga esta ordem.
    - confirme o commit;
    - confira o histórico de importações.
 
-### 7. Mobile
+### 8. Mobile
 
 1. Abra o DevTools e use 390 × 844.
 2. Confira:
@@ -648,22 +687,23 @@ FarolAmigo/
 ├─ shared/niches.ts             # packs de nicho: academia (padrão) e escola
 ├─ server/
 │  ├─ src/index.ts              # Express, compressão, cache, rotas, estático
-│  ├─ src/db/schema.sql         # DDL idempotente
+│  ├─ src/db/schema.sql         # DDL idempotente (inclui training_plans)
 │  ├─ src/db/client.ts          # conexão, migrate e migração de actions.kind
 │  ├─ src/db/seed.ts            # gerador de dados fictícios
 │  ├─ src/services/scoring.ts   # motor de risco
 │  ├─ src/services/niche.ts     # resolve o pack da organização
 │  ├─ src/services/outreach.ts  # estratégia, oferta, wa.me
+│  ├─ src/services/problems.ts  # evasão + inadimplência + treino, deduplicados
 │  ├─ src/services/students.ts  # fila em lote, ficha, follow-up
 │  ├─ src/services/analytics.ts # dashboard, mapa, recuperação, ROI
-│  ├─ src/services/email.ts     # digest semanal
+│  ├─ src/services/email.ts     # briefing semanal
 │  ├─ src/routes/*.ts           # endpoints
-│  └─ scripts/                  # smoke, scheduler, screenshots, flow
+│  └─ scripts/                  # smoke, scheduler, screenshots, flow, demo estático
 ├─ web/
-│  ├─ src/pages/                # Landing, Hoje, Alunos, Abordagem, Mapa, Recuperação, Ajustes
-│  ├─ src/components/           # design system + abordagem/WhatsApp
-│  ├─ src/lib/                  # API, hooks, formatadores, sessão
-│  └─ vite.config.ts            # aliases, proxy, code splitting
+│  ├─ src/pages/                # Landing, Hoje, Antecipação, Alunos, Abordagem, Mapa, Recuperação, Ajustes
+│  ├─ src/components/           # design system + abordagem/WhatsApp/ProblemCard
+│  ├─ src/lib/                  # API, hooks, formatadores, sessão, demo estático
+│  └─ vite.config.ts            # aliases, proxy, base do Pages, code splitting
 ├─ docs/                        # arquitetura, API, marca, QA, plano SaaS
 └─ package.json
 ```
@@ -704,7 +744,7 @@ demo responde às mesmas rotas em memória.
 
 **URL publicada:** <https://leo-bsb.github.io/farol-amigo-preview/>
 
-- Cobre a **Academia Movimento** (foco atual) com 107 alunos acionáveis, fichas e
+- Cobre a **Academia Movimento** (foco atual) com mais de 100 alunos acionáveis, fichas e
   abordagem.
 - Ações, e-mail, pesos e importação são **simulados** e não persistem.
 - O selo “Prévia estática · dados fictícios” aparece no canto da tela.

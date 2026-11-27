@@ -7,6 +7,7 @@ import type {
   EmailSettings,
   EmailStatus,
   OrgSummary,
+  ProblemCenterResponse,
   QueueItem,
   SendEmailResponse,
   UpdateEmailSettingsRequest,
@@ -17,6 +18,7 @@ import { formatBRL, nowISO, weekdayLabel, diffDays, todayISO } from "../lib/form
 import { unprocessable } from "../lib/http.js";
 import { localParts, zonedTimeToUtc } from "../lib/timezone.js";
 import { getDashboard } from "./analytics.js";
+import { getProblemCenter } from "./problems.js";
 import { listFollowUpItems } from "./students.js";
 
 /* ------------------------------------------------------------------ */
@@ -306,6 +308,7 @@ interface RenderContext {
   org: OrgSummary;
   items: QueueItem[];
   followUps: QueueItem[];
+  problemCenter: ProblemCenterResponse;
   totalCents: number;
   dateLabel: string;
   appUrl: string;
@@ -399,6 +402,52 @@ function followUpBlockHtml(items: QueueItem[]): string {
 </tr>`;
 }
 
+function problemBlockHtml(center: ProblemCenterResponse): string {
+  if (center.summary.total === 0) {
+    return `<tr>
+  <td style="padding:24px 32px 0 32px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#EDF6F3" style="background-color:#EDF6F3;border:1px solid #D7EBE5;">
+      <tr>
+        <td style="padding:14px 16px;font-family:${SANS};">
+          <div style="font-family:${MONO};font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#184E45;">Problemas da semana</div>
+          <div style="padding-top:5px;font-size:13px;line-height:1.5;color:#101B1D;">Nenhum problema crítico na janela de 7 dias. Continue monitorando.</div>
+        </td>
+      </tr>
+    </table>
+  </td>
+</tr>`;
+  }
+
+  const rows = center.problems
+    .slice(0, 4)
+    .map(
+      (problem) => `<li style="margin-top:7px;">
+        <strong style="color:#101B1D;">${escapeHtml(problem.title)}</strong>
+        <span style="color:#8A5A12;font-weight:700;"> · ${brl(problem.impactCents)}</span>
+        <span style="color:#4C6669;"> · ${escapeHtml(problem.predictedWindow.label)}</span><br>
+        <span style="color:#4C6669;font-size:12px;">${escapeHtml(problem.typeLabel)}${problem.actions[0] ? ` · ${escapeHtml(problem.actions[0].title)}` : ""}</span>
+      </li>`,
+    )
+    .join("");
+
+  return `<tr>
+  <td style="padding:24px 32px 0 32px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FBEFD5" style="background-color:#FBEFD5;border:1px solid #F4D289;">
+      <tr>
+        <td style="padding:14px 16px;font-family:${SANS};">
+          <div style="font-family:${MONO};font-size:10px;letter-spacing:1.4px;text-transform:uppercase;color:#8A5A12;">Problemas da semana</div>
+          <div style="padding-top:5px;font-size:13px;line-height:1.5;color:#101B1D;">
+            <strong>${center.summary.total}</strong> ${center.summary.total === 1 ? "problema" : "problemas"} · <strong>${brl(center.summary.impactCents)}</strong> em jogo
+          </div>
+          <ul style="margin:10px 0 0 18px;padding:0;font-size:13px;line-height:1.55;color:#101B1D;">${rows}</ul>
+          <div style="padding-top:9px;font-size:12px;color:#4C6669;">Abra a fila de problemas para ver evidências e ações.</div>
+        </td>
+      </tr>
+    </table>
+  </td>
+</tr>`;
+}
+
 function renderHtml(ctx: RenderContext): string {
   const blocks = ctx.items.map((item, index) => blockHtml(item, index)).join("\n");
   const prefsUrl = escapeHtml(`${ctx.appUrl}/app/ajustes`);
@@ -444,6 +493,7 @@ function renderHtml(ctx: RenderContext): string {
           </tr>
 ${blocks}
 ${followUpBlockHtml(ctx.followUps)}
+${problemBlockHtml(ctx.problemCenter)}
           <tr>
             <td align="center" style="padding:26px 32px 8px 32px;">
               <table role="presentation" cellpadding="0" cellspacing="0" border="0">
@@ -510,7 +560,21 @@ function renderText(ctx: RenderContext): string {
     lines.push("");
   }
 
+  if (ctx.problemCenter.summary.total > 0) {
+    lines.push("PROBLEMAS DA SEMANA");
+    lines.push(
+      `${ctx.problemCenter.summary.total} problema(s) · ${brl(ctx.problemCenter.summary.impactCents)} em jogo`,
+    );
+    for (const problem of ctx.problemCenter.problems.slice(0, 4)) {
+      lines.push(
+        `- ${problem.title} · ${brl(problem.impactCents)} · ${problem.predictedWindow.label}${problem.actions[0] ? ` · ${problem.actions[0].title}` : ""}`,
+      );
+    }
+    lines.push("");
+  }
+
   lines.push(`Abrir a fila completa: ${ctx.appUrl}/app`);
+  lines.push(`Problemas e antecipação: ${ctx.appUrl}/app/problemas`);
   lines.push("");
   lines.push(
     `Você recebe este e-mail porque é gestor de ${ctx.org.name} e escolheu receber a fila semanal na ${ctx.weekdayName} às ${ctx.timeLabel}.`,
@@ -526,12 +590,14 @@ export function buildWeeklyDigest(orgId: string, now: Date = new Date()): Weekly
   const items = dashboard.queue.slice(0, 5);
   const mainIds = new Set(items.map((item) => item.id));
   const followUps = listFollowUpItems(orgId, 2, 5).filter((item) => !mainIds.has(item.id)).slice(0, 3);
+  const problemCenter = getProblemCenter(orgId, 7);
   const totalCents = items.reduce((sum, item) => sum + item.valueAtRiskCents, 0);
 
   const context: RenderContext = {
     org: dashboard.org,
     items,
     followUps,
+    problemCenter,
     totalCents,
     dateLabel: formatDigestDate(now, settings.timezone),
     appUrl: appUrl(),

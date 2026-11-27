@@ -98,6 +98,7 @@ const TABLES = [
   "actions",
   "risk_scores",
   "assessments",
+  "training_plans",
   "payments",
   "attendance",
   "enrollments",

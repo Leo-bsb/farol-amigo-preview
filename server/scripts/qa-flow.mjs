@@ -241,6 +241,19 @@ async function run() {
     return `fila de retomada · ${file}`;
   });
 
+  await step("Antecipação: abrir problemas e alternar horizonte", async () => {
+    await page.getByRole("link", { name: "Antecipação" }).click();
+    await page.getByRole("heading", { name: "Antecipação" }).waitFor({ timeout: 25_000 });
+    await page.getByText("Problemas no radar").waitFor({ timeout: 15_000 });
+    await page.getByRole("button", { name: "30 dias" }).click();
+    await page.waitForTimeout(600);
+    const body = (await page.locator("body").innerText()).toLowerCase();
+    expect(body.includes("valor em jogo"), "painel sem valor em jogo");
+    expect(body.includes("evid"), "cards sem evidências");
+    const file = await shot("flow-problemas");
+    return `antecipação 30 dias · ${file}`;
+  });
+
   await step("Recuperação: alternar motivo/canal e ver ROI", async () => {
     await page.goto(`${base}/app/recuperacao`, { waitUntil: "networkidle", timeout: 60_000 });
     await page.waitForSelector('h1:has-text("Recuperação")', { timeout: 25_000 });

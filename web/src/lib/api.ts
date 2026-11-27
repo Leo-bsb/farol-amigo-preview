@@ -11,6 +11,7 @@ import type {
   MapResponse,
   OrgSummary,
   OutreachPlanResponse,
+  ProblemCenterResponse,
   QueueItem,
   RecoveryResponse,
   RiskBand,
@@ -215,6 +216,14 @@ export interface OutreachParams {
 
 export function getOutreachPlan(params: OutreachParams = {}): Promise<OutreachPlanResponse> {
   return request<OutreachPlanResponse>(`/outreach/plan${query(params)}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Centro de problemas                                                 */
+/* ------------------------------------------------------------------ */
+
+export function getProblems(horizon = 7): Promise<ProblemCenterResponse> {
+  return request<ProblemCenterResponse>(`/problems${query({ horizon })}`);
 }
 
 /* ------------------------------------------------------------------ */

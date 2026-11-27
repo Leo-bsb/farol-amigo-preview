@@ -29,6 +29,7 @@ import type {
   OrgSummary,
   OutreachPlan,
   OutreachPlanResponse,
+  ProblemCenterResponse,
   QueueItem,
   RecoveryResponse,
   RiskReason,
@@ -158,6 +159,9 @@ const ACTION_OUTCOMES = ["pending", "reached", "returned", "refused", "no_answer
 const PAYMENT_STATUSES = ["paid", "late", "open"] as const;
 const OUTREACH_CHANNELS = ["whatsapp", "ligacao", "presencial"] as const;
 const OUTREACH_TONES = ["urgent", "warm", "practical", "direct"] as const;
+const PROBLEM_TYPES = ["churn", "payment", "training", "compound"] as const;
+const PROBLEM_CONFIDENCES = ["low", "medium", "high"] as const;
+const PROBLEM_STATUSES = ["open", "monitoring"] as const;
 
 function validateOrg(value: unknown, path: string): OrgSummary {
   const bag = record(value, path);
@@ -220,6 +224,88 @@ function validateOutreach(value: unknown, path: string): OutreachPlan {
   }
 
   return bag as unknown as OutreachPlan;
+}
+
+function validateProblemCenter(value: unknown): ProblemCenterResponse {
+  const bag = record(value, "problems");
+  validateOrg(bag.org, "problems.org");
+  num(bag, "horizonDays", "problems");
+  str(bag, "generatedAt", "problems");
+  str(bag, "headline", "problems");
+
+  const summary = record(bag.summary, "problems.summary");
+  num(summary, "total", "problems.summary");
+  num(summary, "open", "problems.summary");
+  num(summary, "impactCents", "problems.summary");
+  arr(summary, "byType", "problems.summary").forEach((item, index) => {
+    const row = record(item, `problems.summary.byType[${index}]`);
+    oneOf(row, "type", `problems.summary.byType[${index}]`, PROBLEM_TYPES);
+    str(row, "label", `problems.summary.byType[${index}]`);
+    num(row, "count", `problems.summary.byType[${index}]`);
+    num(row, "impactCents", `problems.summary.byType[${index}]`);
+  });
+
+  const problems = arr(bag, "problems", "problems");
+  problems.forEach((item, index) => {
+    const path = `problems.problems[${index}]`;
+    const problem = record(item, path);
+    str(problem, "id", path);
+    oneOf(problem, "type", path, PROBLEM_TYPES);
+    str(problem, "typeLabel", path);
+    str(problem, "title", path);
+    str(problem, "summary", path);
+    oneOf(problem, "confidence", path, PROBLEM_CONFIDENCES);
+    oneOf(problem, "status", path, PROBLEM_STATUSES);
+    num(problem, "impactCents", path);
+    nullableStr(problem, "studentId", path);
+
+    const subject = record(problem.subject, `${path}.subject`);
+    oneOf(subject, "kind", `${path}.subject`, ["student", "class", "unit"] as const);
+    str(subject, "id", `${path}.subject`);
+    str(subject, "label", `${path}.subject`);
+
+    const window = record(problem.predictedWindow, `${path}.predictedWindow`);
+    str(window, "label", `${path}.predictedWindow`);
+    str(window, "start", `${path}.predictedWindow`);
+    str(window, "end", `${path}.predictedWindow`);
+    num(window, "days", `${path}.predictedWindow`);
+
+    arr(problem, "signals", path).forEach((signal, signalIndex) => {
+      expect(
+        typeof signal === "string" && (PROBLEM_TYPES as readonly string[]).includes(signal),
+        `${path}.signals[${signalIndex}]: tipo inválido`,
+      );
+    });
+
+    const evidence = arr(problem, "evidence", path);
+    expect(evidence.length > 0, `${path}.evidence: vazio`);
+    evidence.forEach((entry, evidenceIndex) => {
+      const row = record(entry, `${path}.evidence[${evidenceIndex}]`);
+      str(row, "code", `${path}.evidence[${evidenceIndex}]`);
+      str(row, "label", `${path}.evidence[${evidenceIndex}]`);
+      str(row, "detail", `${path}.evidence[${evidenceIndex}]`);
+      if (row.points !== undefined) num(row, "points", `${path}.evidence[${evidenceIndex}]`);
+    });
+
+    const actions = arr(problem, "actions", path);
+    expect(actions.length > 0, `${path}.actions: vazio`);
+    actions.forEach((entry, actionIndex) => {
+      const row = record(entry, `${path}.actions[${actionIndex}]`);
+      str(row, "title", `${path}.actions[${actionIndex}]`);
+      str(row, "owner", `${path}.actions[${actionIndex}]`);
+      str(row, "dueAt", `${path}.actions[${actionIndex}]`);
+      oneOf(row, "kind", `${path}.actions[${actionIndex}]`, [
+        "contact",
+        "payment",
+        "training",
+        "review",
+      ] as const);
+    });
+
+    if (problem.student !== null) validateQueueItem(problem.student, `${path}.student`);
+  });
+
+  return bag as unknown as ProblemCenterResponse;
 }
 
 function validateAction(value: unknown, path: string): ActionRecord {
@@ -972,6 +1058,33 @@ async function main(): Promise<void> {
       "outreach high: item fora da faixa high",
     );
     return `${plan.items.length} planos high`;
+  });
+
+  await check("GET /problems?horizon=7 + shape", async () => {
+    const response = await api("/problems?horizon=7", { token: acadToken });
+    expectStatus(response, 200, "/problems?horizon=7");
+    const center = validateProblemCenter(response.body);
+    expect(center.horizonDays === 7, `problems.horizonDays: ${center.horizonDays}`);
+    expect(center.problems.length > 0, "problems: nenhum problema no seed");
+    expect(
+      center.problems.every((problem) => problem.predictedWindow.days <= 7),
+      "problems: item fora da janela de 7 dias",
+    );
+    return `${center.summary.total} problemas · ${center.summary.byType.length} tipos · ${center.summary.impactCents} centavos`;
+  });
+
+  await check("GET /problems?horizon=30 inclui sinais de treino/inadimplência", async () => {
+    const response = await api("/problems?horizon=30", { token: acadToken });
+    expectStatus(response, 200, "/problems?horizon=30");
+    const center = validateProblemCenter(response.body);
+    expect(center.horizonDays === 30, `problems.horizonDays: ${center.horizonDays}`);
+    expect(center.summary.total >= 1, "problems 30d: vazio");
+    const types = new Set(center.problems.flatMap((problem) => problem.signals));
+    expect(
+      types.has("training") || types.has("payment"),
+      `problems 30d: tipos ${[...types].join(", ")}`,
+    );
+    return `${center.summary.total} problemas · sinais ${[...types].join(", ")}`;
   });
 
   await check("GET /students paginação", async () => {

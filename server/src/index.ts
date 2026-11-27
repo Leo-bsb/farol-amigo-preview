@@ -18,6 +18,7 @@ import dashboardRouter from "./routes/dashboard.js";
 import emailsRouter from "./routes/emails.js";
 import importRouter from "./routes/import.js";
 import outreachRouter from "./routes/outreach.js";
+import problemsRouter from "./routes/problems.js";
 import settingsRouter from "./routes/settings.js";
 import studentsRouter from "./routes/students.js";
 import { startScheduler } from "./services/scheduler.js";
@@ -48,6 +49,7 @@ app.use(
   dashboardRouter,
   studentsRouter,
   outreachRouter,
+  problemsRouter,
   actionsRouter,
   analyticsRouter,
   settingsRouter,

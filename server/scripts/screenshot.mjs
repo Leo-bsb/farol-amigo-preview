@@ -192,6 +192,11 @@ async function run() {
         selector: 'h1:has-text("Abordagem da semana")',
       },
       {
+        name: "app-problemas",
+        path: "/app/problemas",
+        selector: 'h1:has-text("Antecipação")',
+      },
+      {
         name: "app-mapa",
         path: "/app/mapa",
         selector: 'h1:has-text("Mapa de evasão")',

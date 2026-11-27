@@ -86,6 +86,27 @@ captura lead nem grava nada; o CTA leva à demonstração.
 *Consequência:* a landing cai para ~102 kB de entry + React; telas com gráfico baixam o
 chunk de charts sob demanda. O build deixa de ser um único arquivo de ~862 kB.
 
+**2026-11-27 · O produto é o centro de problemas; o e-mail é o ritual**
+A tela `/app/problemas` passa a ser a sala de controle: problema, evidência, janela,
+impacto, confiança e ação. O e-mail semanal vira o briefing executivo.
+*Por quê:* e-mail sozinho é canal, não produto; o cliente paga por antecipação e decisão.
+*Consequência:* o núcleo mantém `QueueItem`/`outreach` para a operação de aluno, e uma
+camada `Problem` cruza evasão, inadimplência e treino sem duplicar alertas por aluno.
+
+**2026-11-27 · Treino entra como sinal, não como prescrição**
+`training_plans` guarda só `updated_at`, `status` e `instructor`.
+*Por quê:* treino vencido é um dos sinais mais fortes de desengajamento, mas construir um
+app de treino seria outro produto.
+*Consequência:* o Farol aponta “quem precisa de revisão” e deixa a prescrição para o
+professor/sistema atual. Importação/CSV entra em uma fase posterior.
+
+**2026-11-27 · Deduplicação por aluno e diversificação por tipo**
+Cada aluno aparece uma vez; sinais múltiplos viram `compound`. A lista reserva espaço para
+inadimplência e treino.
+*Por quê:* alerta duplicado gera fadiga e esconde problemas operacionais atrás da evasão.
+*Consequência:* o resumo e a fila ficam curtos (até 24 problemas), com evidências
+combinadas e ações de donos diferentes.
+
 **2026-11-26 · Academia primeiro; um motor, packs de nicho**
 O produto começa pelo nicho de academia, com escola de idiomas como segundo pack usando o
 mesmo backend, schema e motor de risco.

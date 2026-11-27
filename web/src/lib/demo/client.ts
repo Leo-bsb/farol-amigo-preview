@@ -20,6 +20,7 @@ import type {
   MapResponse,
   OrgSummary,
   OutreachPlanResponse,
+  ProblemCenterResponse,
   QueueItem,
   RecoveryResponse,
   SendEmailResponse,
@@ -38,6 +39,7 @@ interface StaticDemoData {
   map: MapResponse;
   recovery: Record<string, RecoveryResponse>;
   outreach: { all: OutreachPlanResponse; high: OutreachPlanResponse };
+  problems: Record<string, ProblemCenterResponse>;
   students: { items: QueueItem[]; total: number };
   details: Record<string, StudentDetail>;
   settings: SettingsResponse;
@@ -307,6 +309,11 @@ export async function staticDemoRequest<T>(
     const limit = Math.max(1, Number(params.get("limit") ?? 24));
     const snapshot = band === "high" ? current().outreach.high : current().outreach.all;
     return { ...snapshot, items: snapshot.items.slice(0, limit) } as T;
+  }
+
+  if (pathname === "/problems") {
+    const horizon = params.get("horizon") ?? "7";
+    return (current().problems[horizon] ?? current().problems["7"]) as T;
   }
 
   /* Configurações ---------------------------------------------------- */

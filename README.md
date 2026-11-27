@@ -10,6 +10,9 @@ estratégia, oferta, objeções, follow-up e mensagem de WhatsApp pronta.
 **Projeto de demonstração:** todos os dados são fictícios (Faker pt-BR + seed determinístico).
 Nenhuma mensagem é enviada automaticamente para o aluno.
 
+**Prévia online:** <https://leo-bsb.github.io/farol-amigo-preview/>  
+**Repositório:** <https://github.com/Leo-bsb/farol-amigo-preview>
+
 ---
 
 ## Sumário
@@ -698,6 +701,8 @@ npm run seed
 Para apresentar a parceiros sem subir API/banco, existe um modo de demo estática. O
 GitHub Pages serve o front; um snapshot real do seed é carregado como JSON e o cliente de
 demo responde às mesmas rotas em memória.
+
+**URL publicada:** <https://leo-bsb.github.io/farol-amigo-preview/>
 
 - Cobre a **Academia Movimento** (foco atual) com 107 alunos acionáveis, fichas e
   abordagem.

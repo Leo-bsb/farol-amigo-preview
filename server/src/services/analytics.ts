@@ -30,6 +30,7 @@ import {
 } from "../lib/format.js";
 import { latestSnapshotDate, listActionRecords, listQueueItems } from "./students.js";
 import { nicheForSegment, type NicheConfig } from "../../../shared/niches.js";
+import { resolveModules } from "../../../shared/modules.js";
 
 interface OrgRow {
   id: string;
@@ -37,6 +38,7 @@ interface OrgRow {
   segment: Segment;
   city: string;
   plan: "Essencial" | "Rede" | "Demonstração";
+  modules_json: string | null;
 }
 
 function taglineFor(orgId: string, city: string, students: number): string {
@@ -72,7 +74,9 @@ function round1(value: number): number {
 
 export function getOrgRow(orgId: string): OrgRow | null {
   const row = getDb()
-    .prepare("SELECT id, name, segment, city, plan FROM organizations WHERE id = ?")
+    .prepare(
+      "SELECT id, name, segment, city, plan, modules_json FROM organizations WHERE id = ?",
+    )
     .get(orgId) as unknown as OrgRow | undefined;
   return row ?? null;
 }
@@ -101,6 +105,7 @@ export function getOrgSummary(orgId: string): OrgSummary {
     monthlyFeeCents: monthlyFeeFor(org.plan, units, niche),
     units,
     students: Number(studentsRow?.total ?? 0),
+    modules: resolveModules(org.plan, org.modules_json),
     tagline: taglineFor(org.id, org.city, Number(studentsRow?.total ?? 0)),
   };
 }

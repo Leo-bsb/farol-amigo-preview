@@ -20,8 +20,10 @@ const router = Router();
 
 const importBody = z.object({
   fileName: z.string().min(1).max(200),
-  csv: z.string().min(1),
+  csv: z.string().min(1).max(12_000_000),
 });
+
+const MAX_IMPORT_ROWS = Number(process.env.MAX_IMPORT_ROWS ?? 20_000);
 
 type FieldKey =
   | "name"
@@ -179,6 +181,11 @@ interface Analysis {
 
 function analyze(csv: string): Analysis {
   const parsed = parseCsv(csv);
+  if (parsed.rows.length > MAX_IMPORT_ROWS) {
+    throw unprocessable(
+      `O arquivo tem ${parsed.rows.length} linhas; o limite é ${MAX_IMPORT_ROWS}. Divida o CSV em partes.`,
+    );
+  }
   const { mapping, indexes } = detectMapping(parsed.headers);
   const warnings: string[] = [];
 

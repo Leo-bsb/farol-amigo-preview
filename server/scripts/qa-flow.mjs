@@ -244,7 +244,21 @@ async function run() {
   await step("Antecipação: abrir problemas e alternar horizonte", async () => {
     await page.getByRole("link", { name: "Antecipação" }).click();
     await page.getByRole("heading", { name: "Antecipação" }).waitFor({ timeout: 25_000 });
-    await page.getByText("Problemas no radar").waitFor({ timeout: 15_000 });
+    await page.getByRole("heading", { name: "Problemas no radar" }).waitFor({ timeout: 15_000 });
+    const equipmentChip = page
+      .locator("button[aria-pressed]")
+      .filter({ hasText: "Equipamentos" })
+      .first();
+    await equipmentChip.click();
+    await page
+      .getByText(/Preventiva|Equipamento|parado|vida útil/i)
+      .first()
+      .waitFor({ timeout: 10_000 });
+    await page
+      .locator("button[aria-pressed]")
+      .filter({ hasText: "Todos" })
+      .first()
+      .click();
     await page.getByRole("button", { name: "30 dias" }).click();
     await page.waitForTimeout(600);
     const body = (await page.locator("body").innerText()).toLowerCase();
@@ -266,6 +280,29 @@ async function run() {
     expect(table.includes("WhatsApp"), "tabela por canal sem linha de WhatsApp");
     const file = await shot("flow-recuperacao-canal");
     return `ROI + conversão por canal · ${file}`;
+  });
+
+  await step("Treino: abrir visão e modal de avaliação", async () => {
+    await page.goto(`${base}/app/treino`, { waitUntil: "networkidle", timeout: 60_000 });
+    await page.waitForSelector('h1:has-text("Treino e reavaliação")', { timeout: 25_000 });
+    await page.getByText(/alunos com plano|Com plano/i).first().waitFor({ timeout: 10_000 });
+    await page.getByTitle("Registrar avaliação").first().click();
+    await page.getByRole("dialog").waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Cancelar", exact: true }).last().click();
+    const file = await shot("flow-treino");
+    return `treino + modal de avaliação · ${file}`;
+  });
+
+  await step("Financeiro: abrir abas e modal de contrato", async () => {
+    await page.goto(`${base}/app/financeiro`, { waitUntil: "networkidle", timeout: 60_000 });
+    await page.waitForSelector('h1:has-text("Financeiro")', { timeout: 25_000 });
+    await page.getByRole("button", { name: /Contratos/ }).first().click();
+    await page.getByText("A receber").first().waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Novo contrato" }).first().click();
+    await page.getByRole("dialog").waitFor({ timeout: 10_000 });
+    await page.getByRole("button", { name: "Cancelar", exact: true }).last().click();
+    const file = await shot("flow-financeiro");
+    return `financeiro + modal de contrato · ${file}`;
   });
 
   await step("Ajustes: bloquear soma 99", async () => {

@@ -207,6 +207,16 @@ async function run() {
         selector: 'h1:has-text("Recuperação")',
       },
       {
+        name: "app-treino",
+        path: "/app/treino",
+        selector: 'h1:has-text("Treino e reavaliação")',
+      },
+      {
+        name: "app-financeiro",
+        path: "/app/financeiro",
+        selector: 'h1:has-text("Financeiro")',
+      },
+      {
         name: "app-ajustes",
         path: "/app/ajustes",
         selector: 'h1:has-text("Ajustes")',

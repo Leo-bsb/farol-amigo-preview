@@ -1,6 +1,13 @@
 /** Helpers de data, número e moeda — todos server-side e determinísticos. */
 
+import { localDateKey } from "./timezone.js";
+
 export const MS_DAY = 86_400_000;
+const DEFAULT_TIMEZONE = "America/Sao_Paulo";
+
+function appTimezone(): string {
+  return process.env.APP_TIMEZONE?.trim() || DEFAULT_TIMEZONE;
+}
 
 export const WEEKDAYS_LONG = [
   "Domingo",
@@ -38,13 +45,9 @@ function toUtc(iso: string): number {
   return Date.UTC(year, month - 1, day);
 }
 
-/** Data local de hoje no formato YYYY-MM-DD. */
+/** Data local de hoje no fuso da aplicação (padrão: America/Sao_Paulo). */
 export function todayISO(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return localDateKey(new Date(), appTimezone());
 }
 
 export function nowISO(): string {

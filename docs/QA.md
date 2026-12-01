@@ -1,5 +1,8 @@
 # QA — integração e verificação de ponta a ponta
 
+> **Documento histórico (26/11/2026).** Para a rodada atual — motor multi-domínio,
+> Pro v2, financeiro e Asaas — veja [`QA-2026-11-28.md`](QA-2026-11-28.md).
+
 **Projeto:** Farol Amigo
 **Data:** 26 de novembro de 2026
 **Responsável:** Nina (orquestração / QA)

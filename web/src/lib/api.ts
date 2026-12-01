@@ -1,30 +1,53 @@
 import type {
   ActionRecord,
+  BillingEvent,
+  BillingStatusResponse,
   CreateActionRequest,
   CreateActionResponse,
+  CreateAssessmentRequest,
+  CreateAssessmentResponse,
+  CreateCheckoutRequest,
+  CreateCheckoutResponse,
+  CreateRenegotiationRequest,
   DashboardResponse,
   EmailLogEntry,
   EmailPreviewResponse,
   EmailSettingsResponse,
+  FinanceOverviewResponse,
   ImportCommitResponse,
   ImportPreviewResponse,
   MapResponse,
   OrgSummary,
   OutreachPlanResponse,
+  Problem,
   ProblemCenterResponse,
+  ProblemDomain,
   QueueItem,
   RecoveryResponse,
+  RenegotiationRecord,
   RiskBand,
   SendEmailResponse,
   SessionResponse,
   SettingsResponse,
   StudentDetail,
+  SupplierContractItem,
+  TrainingOverviewResponse,
+  TrainingStudent,
   UpdateEmailSettingsRequest,
+  UpdateProblemStateRequest,
   UpdateWeightsRequest,
+  UpsertSupplierContractRequest,
+  UpsertTrainingPlanRequest,
 } from "@shared/contracts";
 import { clearSession, getToken, notifyUnauthorized } from "@/lib/session";
 
-const BASE = "/api";
+/**
+ * Em produção o front pode viver no Cloudflare Pages e a API em outro host.
+ * `VITE_API_BASE_URL` é a origem da API (ex.: https://farol-api.onrender.com).
+ * Sem a variável, usa o proxy/local `/api`.
+ */
+const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+const BASE = API_ORIGIN ? `${API_ORIGIN}/api` : "/api";
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -51,7 +74,7 @@ export function errorMessage(error: unknown): string {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
   /** Rotas públicas não exigem Authorization. */
   public?: boolean;
@@ -60,7 +83,11 @@ interface RequestOptions {
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   if (import.meta.env.VITE_STATIC_DEMO === "1") {
     const { staticDemoRequest } = await import("@/lib/demo/client");
-    return staticDemoRequest<T>(path, options);
+    return staticDemoRequest<T>(path, {
+      method: options.method,
+      body: options.body,
+      public: options.public,
+    });
   }
 
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -222,8 +249,21 @@ export function getOutreachPlan(params: OutreachParams = {}): Promise<OutreachPl
 /* Centro de problemas                                                 */
 /* ------------------------------------------------------------------ */
 
-export function getProblems(horizon = 7): Promise<ProblemCenterResponse> {
-  return request<ProblemCenterResponse>(`/problems${query({ horizon })}`);
+export function getProblems(
+  horizon = 7,
+  domain?: ProblemDomain,
+): Promise<ProblemCenterResponse> {
+  return request<ProblemCenterResponse>(`/problems${query({ horizon, domain })}`);
+}
+
+export function updateProblemState(
+  id: string,
+  body: UpdateProblemStateRequest,
+): Promise<Problem> {
+  return request<Problem>(`/problems/${encodeURIComponent(id)}/state`, {
+    method: "POST",
+    body,
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -279,4 +319,96 @@ export function sendEmail(dryRun?: boolean): Promise<SendEmailResponse> {
 
 export function getEmailLog(limit = 20): Promise<EmailLogEntry[]> {
   return request<EmailLogEntry[]>(`/emails/log${query({ limit })}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* Pro v2 — treino e reavaliação                                       */
+/* ------------------------------------------------------------------ */
+
+export interface TrainingOverviewParams {
+  status?: string;
+  instructor?: string;
+}
+
+export function getTrainingOverview(
+  params: TrainingOverviewParams = {},
+): Promise<TrainingOverviewResponse> {
+  return request<TrainingOverviewResponse>(`/training/overview${query(params)}`);
+}
+
+export function upsertTrainingPlan(
+  studentId: string,
+  body: UpsertTrainingPlanRequest,
+): Promise<TrainingStudent> {
+  return request<TrainingStudent>(`/training/${encodeURIComponent(studentId)}/plan`, {
+    method: "PUT",
+    body,
+  });
+}
+
+export function createAssessment(
+  body: CreateAssessmentRequest,
+): Promise<CreateAssessmentResponse> {
+  return request<CreateAssessmentResponse>("/training/assessments", {
+    method: "POST",
+    body,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Financeiro — recebíveis e contratos                                 */
+/* ------------------------------------------------------------------ */
+
+export function getFinanceOverview(status?: string): Promise<FinanceOverviewResponse> {
+  return request<FinanceOverviewResponse>(`/finance/overview${query({ status })}`);
+}
+
+export function listContracts(): Promise<SupplierContractItem[]> {
+  return request<SupplierContractItem[]>("/finance/contracts");
+}
+
+export function createContract(
+  body: UpsertSupplierContractRequest,
+): Promise<SupplierContractItem> {
+  return request<SupplierContractItem>("/finance/contracts", { method: "POST", body });
+}
+
+export function updateContract(
+  id: string,
+  body: Partial<UpsertSupplierContractRequest>,
+): Promise<SupplierContractItem> {
+  return request<SupplierContractItem>(`/finance/contracts/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body,
+  });
+}
+
+export function deleteContract(id: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/finance/contracts/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export function createRenegotiation(
+  body: CreateRenegotiationRequest,
+): Promise<RenegotiationRecord> {
+  return request<RenegotiationRecord>("/finance/renegotiations", { method: "POST", body });
+}
+
+/* ------------------------------------------------------------------ */
+/* Cobrança do Farol — Asaas (mock quando não configurado)             */
+/* ------------------------------------------------------------------ */
+
+export function getBillingStatus(): Promise<BillingStatusResponse> {
+  return request<BillingStatusResponse>("/billing/status");
+}
+
+export function createBillingCheckout(
+  body: CreateCheckoutRequest = {},
+): Promise<CreateCheckoutResponse> {
+  return request<CreateCheckoutResponse>("/billing/checkout", { method: "POST", body });
+}
+
+export function listBillingEvents(): Promise<BillingEvent[]> {
+  return request<BillingEvent[]>("/billing/events");
 }

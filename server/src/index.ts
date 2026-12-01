@@ -10,17 +10,22 @@ import compression from "compression";
 import express, { type ErrorRequestHandler } from "express";
 import { migrate } from "./db/client.js";
 import { ApiError, demoAuth } from "./lib/http.js";
+import { rateLimit } from "./lib/rate-limit.js";
 import actionsRouter from "./routes/actions.js";
 import adminRouter from "./routes/admin.js";
 import analyticsRouter from "./routes/analytics.js";
 import authRouter from "./routes/auth.js";
+import billingRouter from "./routes/billing.js";
 import dashboardRouter from "./routes/dashboard.js";
 import emailsRouter from "./routes/emails.js";
+import financeRouter from "./routes/finance.js";
 import importRouter from "./routes/import.js";
 import outreachRouter from "./routes/outreach.js";
 import problemsRouter from "./routes/problems.js";
 import settingsRouter from "./routes/settings.js";
 import studentsRouter from "./routes/students.js";
+import trainingRouter from "./routes/training.js";
+import webhooksRouter from "./routes/webhooks.js";
 import { startScheduler } from "./services/scheduler.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -31,12 +36,50 @@ migrate();
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(compression());
-app.use(cors());
+
+function allowedOrigins(): string[] | true {
+  const raw = process.env.CORS_ORIGIN?.trim();
+  if (!raw) return process.env.NODE_ENV === "production" ? [] : true;
+  return raw
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
+const origins = allowedOrigins();
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Requests sem Origin (curl, health check, server-to-server) passam.
+      if (!origin || origins === true || origins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
+  }),
+);
+
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
+  next();
+});
+
 app.use(express.json({ limit: "12mb" }));
+app.use("/api", rateLimit({ windowMs: 60_000, max: 600, keyPrefix: "api" }));
+app.use("/api/auth", rateLimit({ windowMs: 60_000, max: 30, keyPrefix: "auth" }));
 
 app.use("/api", (req, res, next) => {
-  if (req.path.startsWith("/auth") || req.path === "/health") {
+  if (
+    req.path.startsWith("/auth") ||
+    req.path === "/health" ||
+    req.path.startsWith("/webhooks")
+  ) {
     next();
     return;
   }
@@ -52,6 +95,10 @@ app.use(
   problemsRouter,
   actionsRouter,
   analyticsRouter,
+  trainingRouter,
+  financeRouter,
+  billingRouter,
+  webhooksRouter,
   settingsRouter,
   importRouter,
   adminRouter,

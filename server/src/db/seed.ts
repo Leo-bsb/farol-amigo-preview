@@ -10,6 +10,7 @@ import {
   type PlanConfig,
 } from "./seed-config.js";
 import { recomputeAll } from "../services/scoring.js";
+import { seedOperations } from "./seed-operations.js";
 import { NICHES } from "../../../shared/niches.js";
 import {
   addDays,
@@ -458,7 +459,9 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
       "INSERT INTO enrollments (id, student_id, class_id, started_at, ended_at) VALUES (?, ?, ?, ?, ?)",
     );
     const insertTrainingPlan = db.prepare(
-      "INSERT INTO training_plans (id, student_id, updated_at, status, instructor) VALUES (?, ?, ?, ?, ?)",
+      `INSERT INTO training_plans
+         (id, org_id, student_id, updated_at, status, instructor, started_at, next_review_at, prescribed_sessions_per_week)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     for (const org of ORGS) {
@@ -477,11 +480,14 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
 
       const build = builds.get(org.id)!;
 
-      // Capacidade final: ~85-88% de ocupação, nunca abaixo da capacidade original.
+      // Capacidade final: ~85-88% de ocupação, exceto duas turmas usadas para
+      // demonstrar o módulo de ocupação (ocupação abaixo de 40%).
+      const underfilled = new Set(["cls_acad_10", "cls_acad_25"]);
       const finalCapacity = new Map<string, number>();
       for (const klass of org.classes) {
         const enrolled = build.classEnrolled.get(klass.id) ?? 0;
-        const needed = Math.ceil(enrolled / 0.86 / 5) * 5;
+        const target = underfilled.has(klass.id) ? 0.32 : 0.86;
+        const needed = Math.ceil(enrolled / target / 5) * 5;
         finalCapacity.set(klass.id, Math.max(klass.capacity, needed));
       }
 
@@ -519,12 +525,17 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
 
         if (student.status === "active" && chance(0.92)) {
           const days = chance(0.18) ? int(28, 75) : int(2, 20);
+          const updatedAt = addDays(reference, -days);
           insertTrainingPlan.run(
             `trn_${student.id}`,
+            org.id,
             student.id,
-            addDays(reference, -days),
+            updatedAt,
             days > 21 ? "stale" : "active",
             student.classes[0]?.instructor ?? "Equipe técnica",
+            student.joinedAt,
+            addDays(updatedAt, 90),
+            int(2, 4),
           );
         }
       }
@@ -546,10 +557,10 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
     "INSERT INTO attendance (id, student_id, class_id, date, present) VALUES (?, ?, ?, ?, 1)",
   );
   const insertPayment = db.prepare(
-    "INSERT INTO payments (id, student_id, due_date, paid_at, amount_cents, status) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO payments (id, org_id, student_id, due_date, paid_at, amount_cents, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
   );
   const insertAssessment = db.prepare(
-    "INSERT INTO assessments (id, student_id, date, type) VALUES (?, ?, ?, ?)",
+    "INSERT INTO assessments (id, org_id, student_id, date, type, professional, next_due_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
   );
   const windowStart = addDays(reference, -179);
   const dueDates = monthSequence(6, reference).map((month) => `${month.key}-05`);
@@ -605,6 +616,7 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
           if (student.paymentProfile === "delinquent" && dueIndex >= unpaidStart) {
             insertPayment.run(
               `pay_${student.id}_${dueIndex}`,
+              org.id,
               student.id,
               due,
               null,
@@ -625,6 +637,7 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
 
           insertPayment.run(
             `pay_${student.id}_${dueIndex}`,
+            org.id,
             student.id,
             due,
             paidAt,
@@ -643,20 +656,34 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
         const firstAssessment = lastAssessment < student.joinedAt ? student.joinedAt : lastAssessment;
         insertAssessment.run(
           `asm_${student.id}_1`,
+          org.id,
           student.id,
           firstAssessment,
           org.assessmentType,
+          student.classes[0]?.instructor ?? "Equipe técnica",
+          addDays(firstAssessment, 120),
         );
 
         const previous = addDays(firstAssessment, -int(160, 260));
         if (previous >= student.joinedAt) {
-          insertAssessment.run(`asm_${student.id}_2`, student.id, previous, org.assessmentType);
+          insertAssessment.run(
+            `asm_${student.id}_2`,
+            org.id,
+            student.id,
+            previous,
+            org.assessmentType,
+            student.classes[0]?.instructor ?? "Equipe técnica",
+            addDays(previous, 120),
+          );
         }
       }
     }
   }
 
   }); // fecha a transação única dos inserts em massa
+
+  // Dados fictícios dos módulos de operação (equipamentos, contratos, recebíveis).
+  seedOperations(reference);
 
   // Motor de risco: grava o snapshot de hoje para as duas organizações.
   for (const org of ORGS) recomputeAll(org.id, reference);
@@ -696,8 +723,8 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
     inTransaction(() => {
       const insertAction = db.prepare(
         `INSERT INTO actions
-           (id, org_id, student_id, risk_score_id, kind, outcome, note, created_by, created_at, returned_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, org_id, student_id, risk_score_id, kind, outcome, note, created_by, created_at, returned_at, subject_type, subject_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'student', ?)`,
       );
 
       for (let index = 0; index < actionTotal; index += 1) {
@@ -724,6 +751,7 @@ export function runSeed(options: { announce?: boolean } = {}): SeedSummary[] {
           pick(ACTION_AUTHORS),
           createdAt,
           returnedAt,
+          target.student_id,
         );
       }
 

@@ -137,7 +137,7 @@ Três colunas:
 | Implantação | R$ 490 (grátis no anual) |
 | Diagnóstico avulso | R$ 1.200 |
 
-> Um aluno recuperado por mês paga o plano.
+> Um ou dois alunos recuperados por mês pagam o plano, dependendo do ticket.
 
 **Garantia:** 30 dias. Se o Farol Amigo não identificar alunos em risco cuja mensalidade
 somada supere o valor da assinatura, você não paga.

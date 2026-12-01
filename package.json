@@ -11,15 +11,23 @@
     "dev:web": "vite --config web/vite.config.ts",
     "seed": "tsx server/src/db/seed.ts",
     "demo:data": "tsx server/scripts/build-static-demo.ts",
+    "pilot:message": "tsx server/scripts/pilot-message.ts",
     "build": "vite build --config web/vite.config.ts",
+    "build:pages": "node server/scripts/build-pages.mjs",
     "start": "tsx server/src/index.ts",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "qa": "tsx server/scripts/smoke.ts",
     "qa:niche": "tsx server/scripts/test-niche.ts",
     "qa:outreach": "tsx server/scripts/test-outreach.ts",
     "qa:scheduler": "tsx server/scripts/test-scheduler.ts",
+    "qa:problems": "tsx server/scripts/test-problems.ts",
+    "qa:pilot": "tsx server/scripts/test-pilot.ts",
+    "qa:training": "tsx server/scripts/test-pro-training.ts",
+    "qa:finance": "tsx server/scripts/test-finance.ts",
+    "qa:billing": "tsx server/scripts/test-billing.ts",
     "qa:ui": "node server/scripts/screenshot.mjs",
-    "qa:flow": "node server/scripts/qa-flow.mjs"
+    "qa:flow": "node server/scripts/qa-flow.mjs",
+    "qa:static": "node server/scripts/test-static-pages.mjs"
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -30,14 +38,14 @@
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-router-dom": "^6.28.1",
+    "react-router-dom": "^7.18.7",
     "recharts": "^2.15.0",
     "tailwind-merge": "^2.6.0",
     "tsx": "^4.19.2",
-    "zod": "^3.24.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@faker-js/faker": "^9.9.0",
+    "@faker-js/faker": "^10.6.0",
     "@tailwindcss/vite": "^4.1.11",
     "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.17",

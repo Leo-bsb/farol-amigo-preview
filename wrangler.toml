@@ -1,0 +1,7 @@
+# Cloudflare Pages — prévia estática (sem API, sem cobrança).
+# Dashboard: build command `npm ci && npm run build:pages`
+#            output directory `web/dist`
+#            env VITE_STATIC_DEMO=1, VITE_BASE_PATH=/
+name = "farol-amigo"
+pages_build_output_dir = "web/dist"
+compatibility_date = "2026-11-28"

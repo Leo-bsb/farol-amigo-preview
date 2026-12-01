@@ -14,6 +14,7 @@ import type {
 } from "../../../shared/contracts.js";
 import { DATA_DIR, getDb } from "../db/client.js";
 import { ORGS } from "../db/seed-config.js";
+import { MODULES } from "../../../shared/modules.js";
 import { formatBRL, nowISO, weekdayLabel, diffDays, todayISO } from "../lib/format.js";
 import { unprocessable } from "../lib/http.js";
 import { localParts, zonedTimeToUtc } from "../lib/timezone.js";
@@ -418,16 +419,23 @@ function problemBlockHtml(center: ProblemCenterResponse): string {
 </tr>`;
   }
 
-  const rows = center.problems
-    .slice(0, 4)
-    .map(
-      (problem) => `<li style="margin-top:7px;">
+  // O e-mail é o ritual de retenção; os outros domínios entram depois dele.
+  const ordered = [...center.problems].sort((a, b) => {
+    const aRetention = a.domain === "retention" ? 0 : 1;
+    const bRetention = b.domain === "retention" ? 0 : 1;
+    return aRetention - bRetention || b.impactCents - a.impactCents;
+  });
+  const rows = ordered
+    .slice(0, 5)
+    .map((problem) => {
+      const domain = MODULES[problem.domain]?.name ?? problem.typeLabel;
+      return `<li style="margin-top:7px;">
         <strong style="color:#101B1D;">${escapeHtml(problem.title)}</strong>
         <span style="color:#8A5A12;font-weight:700;"> · ${brl(problem.impactCents)}</span>
         <span style="color:#4C6669;"> · ${escapeHtml(problem.predictedWindow.label)}</span><br>
-        <span style="color:#4C6669;font-size:12px;">${escapeHtml(problem.typeLabel)}${problem.actions[0] ? ` · ${escapeHtml(problem.actions[0].title)}` : ""}</span>
-      </li>`,
-    )
+        <span style="color:#4C6669;font-size:12px;">${escapeHtml(domain)} · ${escapeHtml(problem.typeLabel)}${problem.actions[0] ? ` · ${escapeHtml(problem.actions[0].title)}` : ""}</span>
+      </li>`;
+    })
     .join("");
 
   return `<tr>

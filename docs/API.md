@@ -96,34 +96,96 @@ DDD inválido, quantidade errada de dígitos) devolvem `whatsappUrl: null`.
 
 | Método | Rota | Query | Resposta |
 |---|---|---|---|
-| `GET` | `/problems` | `horizon?` (7) | `ProblemCenterResponse` |
+| `GET` | `/problems` | `horizon?` (7), `domain?` | `ProblemCenterResponse` |
+| `GET` | `/modules` | — | `ModuleSummary[]` |
+| `POST` | `/problems/:id/state` | — | `Problem` |
 
-A rota cruza três sinais e devolve **um problema por aluno** (deduplicado):
+`domain` aceita `retention`, `occupancy`, `training`, `team`, `equipment`, `receivables`,
+`contracts` ou `reputation`. Sem filtro, retorna todos os módulos habilitados. O resumo
+(`summary.byDomain`) é sempre global; o filtro recorta apenas a lista.
 
-- `churn`: aluno na faixa alta/média do motor de risco;
-- `payment`: parcelas vencidas em aberto;
-- `training`: treino sem atualização há 21+ dias ou sem plano ativo.
+O motor cruza domínios e devolve **um problema por sujeito + domínio**:
 
-Se um aluno tem mais de um sinal, o problema vira `compound`. O `horizon` filtra a janela
-prevista (1–90 dias). A lista final é diversificada para não esconder inadimplência e
-treino atrás da evasão.
+- `retention`: evasão, inadimplência e treino vencido; um aluno com 2+ sinais vira
+  `compound`.
+- `occupancy`: turma abaixo de 40%, no-show, fila no horário errado, aluno sem turma,
+  conflito de grade e professor sobrecarregado.
+- `training`: plano ausente/vencido, revisão próxima, aderência baixa e reavaliação
+  ausente/vencida.
+- `team`: aluno de alto risco sem dono, follow-up vencido, volume baixo e carga desigual.
+- `equipment`: preventiva vencida, falha recorrente, ativo parado, reparo vs troca,
+  garantia e incidente aberto.
+- `receivables`: atraso, cartão recusado/vencendo, acordo quebrado, anual vencendo,
+  reajuste não aplicado e chargeback.
+- `contracts`: renovação automática, aviso prévio, reajuste, contrato vencido e categoria
+  duplicada.
 
 Cada `Problem` contém:
 
 | Campo | Conteúdo |
 |---|---|
-| `type` | `churn`, `payment`, `training` ou `compound`. |
+| `domain` / `code` | Domínio e código estável do detector (ex.: `preventive_overdue`). |
+| `type` / `typeLabel` | Categoria de UI: `churn`, `payment`, `training`, `compound`, `occupancy`, `equipment`, `contracts`, `team`. |
+| `subject` | `student`, `class`, `unit`, `asset`, `contract` ou `employee`, com `id`, `label` e `href` opcional. |
 | `title` / `summary` | O problema em linguagem de gestor. |
 | `predictedWindow` | Janela prevista (`label`, `start`, `end`, `days`). |
 | `confidence` | `low`, `medium` ou `high`. |
-| `impactCents` | Exposição estimada (valor em risco + atraso; treino isolado usa o plano). |
-| `evidence` | Sinais que sustentam a previsão. |
-| `actions` | O que fazer, com dono e prazo. |
+| `impactCents` | Impacto estimado, sempre acompanhado de `impactBreakdown`. |
+| `impactBreakdown` | Parcelas do impacto com `label`, `cents` e `method` (ex.: “3 mensalidades”, “4 semanas de vaga”). |
+| `evidence` | Sinais que sustentam a previsão, com `source` opcional. |
+| `actions` | O que fazer, com dono, prazo e `kind`. |
+| `status` | `open`, `monitoring`, `in_progress`, `resolved` ou `dismissed`. |
+| `owner` / `dueAt` | Responsável e prazo quando houver. |
 | `student` | `QueueItem` quando o aluno está na fila; `null` para casos operacionais fora dela. |
 
-O e-mail de segunda incorpora um bloco **Problemas da semana** com os principais casos.
-A tabela `training_plans` guarda apenas `updated_at`, `status` e `instructor`; o Farol não
-prescreve treino.
+`POST /problems/:id/state` recebe `{ status, owner?, note? }` e persiste em
+`problem_states`. `GET /modules` devolve os módulos com `enabled`, `planLabel` e
+`lockedReason` conforme o plano da organização.
+
+O e-mail de segunda incorpora um bloco **Problemas da semana** com os principais casos,
+priorizando retenção. Treino e reavaliação guardam apenas datas, status e responsável; o
+Farol não prescreve treino nem armazena dado de saúde.
+
+## Pro v2 — treino e reavaliação
+
+| Método | Rota | Query/Corpo | Resposta |
+|---|---|---|---|
+| `GET` | `/training/overview` | `status?`, `instructor?` | `TrainingOverviewResponse` |
+| `PUT` | `/training/plans/:studentId` | `UpsertTrainingPlanRequest` | `TrainingStudent` |
+| `PUT` | `/training/:studentId/plan` | alias do anterior | `TrainingStudent` |
+| `POST` | `/training/assessments` | `CreateAssessmentRequest` | `CreateAssessmentResponse` |
+
+`status`: `all`, `missing`, `stale`, `assessment_overdue`, `assessment_due`,
+`adherence_low`. O módulo exige plano com `training` habilitado; no Essencial retorna
+`403 module_locked`.
+
+## Financeiro — recebíveis e contratos
+
+| Método | Rota | Query/Corpo | Resposta |
+|---|---|---|---|
+| `GET` | `/finance/overview` | `status?` | `FinanceOverviewResponse` |
+| `GET` | `/finance/contracts` | — | `SupplierContractItem[]` |
+| `POST` | `/finance/contracts` | `UpsertSupplierContractRequest` | `SupplierContractItem` |
+| `PUT` | `/finance/contracts/:id` | parcial | `SupplierContractItem` |
+| `DELETE` | `/finance/contracts/:id` | — | `{ ok: true }` |
+| `POST` | `/finance/renegotiations` | `CreateRenegotiationRequest` | `RenegotiationRecord` |
+
+`status`: `all`, `overdue`, `due_soon`, `card_failed`. O financeiro é somente leitura:
+não altera `payments`, não gera boleto e não cobra. Acordos ficam registrados em
+`renegotiations`.
+
+## Cobrança do Farol — Asaas
+
+| Método | Rota | Corpo | Resposta |
+|---|---|---|---|
+| `GET` | `/billing/status` | — | `BillingStatusResponse` |
+| `POST` | `/billing/checkout` | `CreateCheckoutRequest` | `CreateCheckoutResponse` |
+| `GET` | `/billing/events` | — | `BillingEvent[]` |
+| `POST` | `/webhooks/asaas` | payload Asaas | `{ ok, duplicate? }` |
+
+Sem `ASAAS_API_KEY`, o checkout é mock e nenhuma chamada externa acontece. O webhook é
+público, valida `asaas-access-token` quando configurado e é idempotente por `external_id`
+em `billing_events`.
 
 ## Ações
 

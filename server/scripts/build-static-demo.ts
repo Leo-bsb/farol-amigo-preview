@@ -14,10 +14,13 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
   ActionRecord,
+  BillingEvent,
+  BillingStatusResponse,
   DashboardResponse,
   EmailLogEntry,
   EmailPreviewResponse,
   EmailSettingsResponse,
+  FinanceOverviewResponse,
   MapResponse,
   OrgSummary,
   OutreachPlanResponse,
@@ -26,6 +29,7 @@ import type {
   RecoveryResponse,
   SettingsResponse,
   StudentDetail,
+  TrainingOverviewResponse,
 } from "../../shared/contracts.js";
 import {
   getDashboard,
@@ -38,9 +42,12 @@ import {
   buildWeeklyDigest,
   listEmailLog,
 } from "../src/services/email.js";
+import { getBillingStatus, listBillingEvents } from "../src/services/asaas.js";
+import { getFinanceOverview } from "../src/services/finance.js";
 import { getOutreachPlan } from "../src/services/outreach-plan.js";
 import { getProblemCenter } from "../src/services/problems.js";
 import { buildSettingsResponse } from "../src/services/settings.js";
+import { getTrainingOverview } from "../src/services/training.js";
 import {
   getStudentDetail,
   listActionRecords,
@@ -63,6 +70,10 @@ interface StaticDemoData {
     high: OutreachPlanResponse;
   };
   problems: Record<string, ProblemCenterResponse>;
+  training: TrainingOverviewResponse;
+  finance: FinanceOverviewResponse;
+  billing: BillingStatusResponse;
+  billingEvents: BillingEvent[];
   students: {
     items: QueueItem[];
     total: number;
@@ -103,6 +114,35 @@ function main(): void {
     if (detail) details[student.id] = detail;
   }
 
+  const training = getTrainingOverview(orgId);
+  const actionableIds = new Set(students.map((student) => student.id));
+  const trainingItems = training.items.filter((item) => actionableIds.has(item.studentId));
+  const instructorMap = new Map<string, { name: string; students: number; overdue: number; missing: number }>();
+  for (const item of trainingItems) {
+    const name = item.instructor ?? "Sem professor";
+    const bucket = instructorMap.get(name) ?? { name, students: 0, overdue: 0, missing: 0 };
+    bucket.students += 1;
+    if (item.planStatus === "stale") bucket.overdue += 1;
+    if (item.planStatus === "missing") bucket.missing += 1;
+    instructorMap.set(name, bucket);
+  }
+  const trainingPreview: TrainingOverviewResponse = {
+    ...training,
+    summary: {
+      activeStudents: trainingItems.length,
+      withPlan: trainingItems.filter((item) => item.planStatus !== "missing").length,
+      planMissing: trainingItems.filter((item) => item.planStatus === "missing").length,
+      planStale: trainingItems.filter((item) => item.planStatus === "stale").length,
+      assessmentOverdue: trainingItems.filter((item) => item.assessmentStatus === "overdue").length,
+      assessmentDueSoon: trainingItems.filter((item) => item.assessmentStatus === "due").length,
+      adherenceLow: trainingItems.filter((item) => item.flags.includes("adherence_low")).length,
+    },
+    instructors: [...instructorMap.values()].sort(
+      (a, b) => b.students - a.students || a.name.localeCompare(b.name, "pt-BR"),
+    ),
+    items: trainingItems,
+  };
+
   const digest = buildWeeklyDigest(orgId);
   const emailSettings: EmailSettingsResponse = {
     org,
@@ -126,6 +166,10 @@ function main(): void {
     recovery,
     outreach: { all: outreachAll, high: outreachHigh },
     problems,
+    training: trainingPreview,
+    finance: getFinanceOverview(orgId),
+    billing: getBillingStatus(orgId),
+    billingEvents: listBillingEvents(orgId),
     students: { items: students, total: students.length },
     details,
     settings: buildSettingsResponse(orgId),

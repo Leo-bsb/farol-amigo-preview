@@ -32,7 +32,7 @@ Nenhuma mensagem é enviada automaticamente para o aluno.
 12. [API rápida](#api-rápida)
 13. [Estrutura do projeto](#estrutura-do-projeto)
 14. [Dados, reset e limpeza](#dados-reset-e-limpeza)
-15. [Prévia estática (GitHub Pages)](#prévia-estática-github-pages)
+15. [Prévia estática (Cloudflare Pages / GitHub Pages)](#prévia-estática-cloudflare-pages--github-pages)
 16. [Custo e performance](#custo-e-performance)
 17. [O que é real, fictício e fora de escopo](#o-que-é-real-fictício-e-fora-de-escopo)
 18. [Roadmap e documentação](#roadmap-e-documentação)
@@ -50,7 +50,18 @@ Nenhuma mensagem é enviada automaticamente para o aluno.
   (`score × valor em risco`), diversificando motivos.
 - **Central de problemas:** cruza evasão, inadimplência e treino vencido em uma lista
   deduplicada por aluno, com evidência, janela prevista, impacto, confiança e ação.
-- **Antecipação:** a tela `/app/problemas` mostra o que vai acontecer em 7, 30 e 90 dias.
+- **Motor multi-domínio:** além da retenção, antecipa ocupação, treino/reavaliação,
+  equipamentos, recebíveis e contratos. Cada domínio tem detectores, impacto com método
+  visível, ação sugerida e módulo habilitado por plano.
+- **Pro v2 — treino e reavaliação:** visão por aluno/professor, plano ativo, plano vencido,
+  aderência, última avaliação e registro de plano/avaliação em um clique.
+- **Financeiro:** recebíveis em atraso, cartão recusado, parcelas a vencer, acordos e
+  contratos de fornecedor com renovação, aviso prévio e reajuste. Somente leitura; nenhuma
+  cobrança é executada.
+- **Cobrança do Farol:** integração Asaas pré-pronta com checkout, webhook e idempotência.
+  Sem chave, roda em modo mock e não cobra ninguém.
+- **Antecipação:** a tela `/app/problemas` mostra o que vai acontecer em 7, 30 e 90 dias,
+  com filtro por domínio e resumo global por módulo.
 - **Ficha do aluno:** histórico, frequência, pagamentos, timeline e ações.
 - **Abordagem de contenção:** por aluno, com estratégia, ângulo de marketing, oferta,
   melhor horário, objeções, follow-up D+2/D+5/D+7 e mensagem pronta.
@@ -175,18 +186,24 @@ Nenhum cliente precisa de fork de código.
 A tela **Antecipação** (`/app/problemas`) é a sala de controle do gestor. Em vez de uma
 lista de alunos, ela mostra problemas com:
 
-- tipo (evasão, inadimplência, treino ou composto);
+- domínio (retenção, ocupação, treino, equipe, equipamentos, recebíveis ou contratos);
+- tipo (evasão, inadimplência, treino, composto, turma, ativo etc.);
 - janela prevista (7, 30 ou 90 dias);
 - evidências que sustentam a previsão;
-- impacto estimado em R$;
+- impacto estimado em R$, com a fórmula visível (`impactBreakdown`);
 - confiança;
 - ações sugeridas com dono e prazo.
 
-O motor deduplica por aluno: um aluno com evasão + atraso + treino vencido aparece como
-**risco composto**, não como três alertas. O e-mail de segunda incorpora um bloco
-“Problemas da semana” com os principais casos.
+O motor deduplica por sujeito: um aluno com evasão + atraso + treino vencido aparece como
+**risco composto**, não como três alertas; uma turma com vaga + no-show vira um problema de
+ocupação; um ativo com preventiva + falha vira um problema de equipamento.
 
-Endpoint: `GET /api/problems?horizon=7|30|90`.
+Módulos são habilitados por plano (`shared/modules.ts`): o Essencial mostra retenção; a
+demo e o plano Rede mostram os demais domínios. A resposta também traz `modules` e
+`summary.byDomain`, e o e-mail de segunda prioriza retenção antes dos outros domínios.
+
+Endpoints: `GET /api/problems?horizon=7|30|90&domain=...`, `GET /api/modules` e
+`POST /api/problems/:id/state`.
 
 ## Variáveis de ambiente
 
@@ -206,9 +223,19 @@ cp .env.example .env
 | `SEED` | `20261126` | Semente do gerador fictício |
 | `SEED_DATE` | hoje | Data de referência do seed (`AAAA-MM-DD`) |
 | `FAROL_DB_PATH` | `server/data/farol.db` | Caminho alternativo do SQLite (usado por testes) |
-| `NODE_ENV` | — | `production` bloqueia `/api/admin/reseed` com a configuração atual |
+| `NODE_ENV` | — | `production` bloqueia `/api/admin/reseed` e endurece o webhook |
+| `APP_TIMEZONE` | `America/Sao_Paulo` | Fuso de “hoje”, score e agendador |
+| `CORS_ORIGIN` | vazio | Origens permitidas, separadas por vírgula; sem ela, produção bloqueia cross-origin |
+| `MAX_IMPORT_ROWS` | `20000` | Limite de linhas por CSV |
+| `ASAAS_API_KEY` | vazio | Sem chave, a cobrança roda em modo mock |
+| `ASAAS_ENV` | `sandbox` | `sandbox` ou `production` |
+| `ASAAS_BASE_URL` | sandbox/produção | URL da API do Asaas |
+| `ASAAS_WEBHOOK_TOKEN` | vazio | Token do header `asaas-access-token` |
+| `ASAAS_COMPANY_DOCUMENT` | vazio | CPF/CNPJ fallback do checkout |
+| `VITE_API_BASE_URL` | vazio | Origem da API quando o front está no Pages |
 | `BASE_URL` | detecta `:3334`/`:3333` | URL usada pelo smoke `npm run qa` |
 | `UI_BASE_URL` | `http://localhost:3333` | URL usada por `qa:ui` e `qa:flow` |
+| `STATIC_BASE_URL` | `http://localhost:4173` | URL usada por `qa:static` |
 
 > Em produção real, `RESEND_API_KEY` é opcional apenas para o modo demonstração. O modo
 > prévia **não envia e-mail**; ele grava HTML/TXT em `server/data/outbox/`.
@@ -219,17 +246,25 @@ cp .env.example .env
 |---|---|---|
 | `npm run setup` | não | `npm install` + `npm run seed` |
 | `npm run seed` | não | Recria o banco fictício (idempotente) |
-| `npm run demo:data` | não | Gera o snapshot da prévia estática do GitHub Pages |
+| `npm run demo:data` | não | Gera o snapshot da prévia estática do Pages |
+| `npm run pilot:message` | não | Gera WhatsApp, follow-up e e-mail personalizados para uma academia |
+| `npm run build:pages` | não | Seed + snapshot + build estático para Cloudflare Pages |
 | `npm run dev` | — | API + Vite em paralelo |
 | `npm run build` | não | Build do front em `web/dist` |
 | `npm start` | — | API + build na porta configurada |
 | `npm run typecheck` | não | TypeScript do servidor e do front |
-| `npm run qa` | **sim** | Smoke de todos os endpoints (43 checks) |
+| `npm run qa` | **sim** | Smoke de todos os endpoints (51 checks) |
 | `npm run qa:niche` | não | Integridade dos packs de nicho (7 checks) |
 | `npm run qa:outreach` | não | Testes puros de telefone, `wa.me`, planos e campanha (15 checks) |
 | `npm run qa:scheduler` | não | Guardas de duplo disparo do e-mail (7 checks, banco temporário) |
-| `npm run qa:ui` | **sim** | 14 screenshots com Edge; valida overflow, console e estados |
-| `npm run qa:flow` | **sim** | 16 passos funcionais na UI; restaura o seed no fim |
+| `npm run qa:problems` | não | Motor multi-domínio: detectores, módulos, dedupe e estados (17 checks) |
+| `npm run qa:pilot` | não | Gerador do kit piloto de abordagem (5 checks) |
+| `npm run qa:training` | não | Pro v2: visão de treino, upsert de plano e avaliação (13 checks) |
+| `npm run qa:finance` | não | Financeiro: recebíveis, contratos e acordo (11 checks) |
+| `npm run qa:billing` | não | Asaas mock, webhook e idempotência (9 checks) |
+| `npm run qa:ui` | **sim** | 16 screenshots com Edge; valida overflow, console e estados |
+| `npm run qa:flow` | **sim** | 18 passos funcionais na UI; restaura o seed no fim |
+| `npm run qa:static` | **sim** | QA da prévia estática (Pages) em `:4173` |
 
 ---
 
@@ -290,6 +325,10 @@ npm run typecheck
 npm run qa:niche
 npm run qa:outreach
 npm run qa:scheduler
+npm run qa:problems
+npm run qa:training
+npm run qa:finance
+npm run qa:billing
 ```
 
 O que esperar:
@@ -300,6 +339,10 @@ O que esperar:
 | `npm run qa:niche` | 7/7 PASS |
 | `npm run qa:outreach` | 15/15 PASS |
 | `npm run qa:scheduler` | 7/7 PASS |
+| `npm run qa:problems` | 17/17 PASS |
+| `npm run qa:training` | 13/13 PASS |
+| `npm run qa:finance` | 11/11 PASS |
+| `npm run qa:billing` | 9/9 PASS |
 
 `qa:scheduler` cria um banco temporário, força o horário do e-mail, testa duplo disparo e
 apaga os arquivos temporários no fim. Não precisa de servidor.
@@ -329,7 +372,7 @@ Bash:
 BASE_URL=http://localhost:3333 npm run qa
 ```
 
-Resultado esperado: **43/43 PASS**. Ele cobre:
+Resultado esperado: **51/51 PASS**. Ele cobre:
 
 - autenticação demo e isolamento entre organizações;
 - dashboard, fila, busca, paginação, detalhe do aluno;
@@ -339,6 +382,11 @@ Resultado esperado: **43/43 PASS**. Ele cobre:
 - importação CSV (preview + commit);
 - e-mail (settings, preview, envio em prévia, log, validações);
 - `/outreach/plan` nas faixas alto+médio e só alto;
+- `/problems` com shape multi-domínio, filtro por domínio, estado e resumo por módulo;
+- `/modules` com bloqueio por plano;
+- `/training/overview` com shape e bloqueio no Essencial;
+- `/finance/overview` com recebíveis e contratos;
+- `/billing/status`, checkout mock e webhook Asaas ativando a org;
 - reseed final.
 
 ---
@@ -359,7 +407,7 @@ Bash:
 UI_BASE_URL=http://localhost:3333 npm run qa:ui
 ```
 
-Resultado esperado: **14/14 telas OK**, 0 overflow horizontal e 0 erro de console.
+Resultado esperado: **16/16 telas OK**, 0 overflow horizontal e 0 erro de console.
 As imagens ficam em `server/data/qa/`:
 
 - `landing.png` — inclui a calculadora de exposição;
@@ -368,9 +416,12 @@ As imagens ficam em `server/data/qa/`:
 - `app-aluno.png`;
 - `app-alunos.png`;
 - `app-abordagem.png`;
+- `app-problemas.png`;
 - `app-mapa.png`;
 - `app-recuperacao.png` — inclui o banner de retorno do plano;
-- `app-ajustes.png`;
+- `app-treino.png` — plano, reavaliação e aderência;
+- `app-financeiro.png` — recebíveis e contratos;
+- `app-ajustes.png` — inclui plano e cobrança mock;
 - `app-mobile.png`;
 - `app-abordagem-mobile.png`;
 - `app-aluno-abordagem-mobile.png`;
@@ -397,7 +448,7 @@ Bash:
 UI_BASE_URL=http://localhost:3333 npm run qa:flow
 ```
 
-Resultado esperado: **16/16 PASS**. O roteiro cobre:
+Resultado esperado: **18/18 PASS**. O roteiro cobre:
 
 1. abrir o roteiro na fila;
 2. registrar “Retornou” e conferir o toast/`lastAction`;
@@ -405,16 +456,18 @@ Resultado esperado: **16/16 PASS**. O roteiro cobre:
 4. filtrar alunos por “Alto” e buscar um nome;
 5. abrir a Abordagem e clicar em **Registrar envio** de WhatsApp;
 6. alternar para a aba **Follow-up**;
-7. abrir a **Antecipação**, conferir os problemas e alternar para 30 dias;
-8. abrir Recuperação, conferir o ROI e alternar Motivo ↔ Canal;
-9. bloquear pesos somando 99;
-10. salvar pesos somando 100 e recalcular;
-11. abrir a prévia do e-mail e conferir o HTML;
-12. desativar, salvar e reativar as preferências de e-mail;
-13. recarregar e confirmar que as preferências persistem;
-14. enviar e-mail em modo prévia e conferir o histórico;
-15. importar CSV pela interface;
-16. confirmar que não houve erro de console.
+7. abrir a **Antecipação**, filtrar por domínio e alternar para 30 dias;
+8. abrir **Treino**, filtrar e abrir o modal de avaliação;
+9. abrir **Financeiro**, alternar para Contratos e abrir o modal de novo contrato;
+10. abrir Recuperação, conferir o ROI e alternar Motivo ↔ Canal;
+11. bloquear pesos somando 99;
+12. salvar pesos somando 100 e recalcular;
+13. abrir a prévia do e-mail e conferir o HTML;
+14. desativar, salvar e reativar as preferências de e-mail;
+15. recarregar e confirmar que as preferências persistem;
+16. enviar e-mail em modo prévia e conferir o histórico;
+17. importar CSV pela interface;
+18. confirmar que não houve erro de console.
 
 No fim, o script restaura o seed.
 
@@ -433,6 +486,10 @@ npm run typecheck
 npm run qa:niche
 npm run qa:outreach
 npm run qa:scheduler
+npm run qa:problems
+npm run qa:training
+npm run qa:finance
+npm run qa:billing
 npm run seed
 npm run build
 
@@ -459,6 +516,10 @@ npm run typecheck
 npm run qa:niche
 npm run qa:outreach
 npm run qa:scheduler
+npm run qa:problems
+npm run qa:training
+npm run qa:finance
+npm run qa:billing
 npm run seed
 npm run build
 
@@ -652,6 +713,21 @@ O token resultante é `demo:acad-movimento`.
 | `POST` | `/api/actions` | registra ação (`call`, `whatsapp`, `email`, `visit`) |
 | `GET` | `/api/outreach/plan?limit=10` | planos de abordagem |
 | `GET` | `/api/analytics/map` | mapa de evasão |
+| `GET` | `/api/problems?horizon=7&domain=equipment` | problemas por domínio, com módulos e resumo |
+| `GET` | `/api/modules` | módulos habilitados/bloqueados por plano |
+| `POST` | `/api/problems/:id/state` | resolve, descarta ou marca em andamento |
+| `GET` | `/api/training/overview?status=&instructor=` | plano, reavaliação e aderência |
+| `PUT` | `/api/training/plans/:studentId` | cria/atualiza plano |
+| `POST` | `/api/training/assessments` | registra reavaliação |
+| `GET` | `/api/finance/overview?status=` | recebíveis + contratos + resumo |
+| `GET` | `/api/finance/contracts` | contratos de fornecedor |
+| `POST` | `/api/finance/contracts` | cria contrato |
+| `PUT` | `/api/finance/contracts/:id` | atualiza contrato |
+| `DELETE` | `/api/finance/contracts/:id` | cancela contrato (soft delete) |
+| `POST` | `/api/finance/renegotiations` | registra acordo sem cobrar |
+| `GET` | `/api/billing/status` | status da assinatura Farol |
+| `POST` | `/api/billing/checkout` | checkout Asaas ou mock |
+| `POST` | `/api/webhooks/asaas` | webhook público com idempotência |
 | `GET` | `/api/analytics/recovery?days=30` | recuperação + ROI + canais |
 | `GET` | `/api/emails/preview` | HTML/texto do e-mail |
 | `POST` | `/api/emails/send` | envia (ou grava prévia) |
@@ -684,27 +760,34 @@ Contrato completo: [`shared/contracts.ts`](shared/contracts.ts) e [`docs/API.md`
 ```
 FarolAmigo/
 ├─ shared/contracts.ts          # tipos de API (fonte única de verdade)
+├─ shared/modules.ts            # módulos e planos (Essencial/Rede/Demonstração)
 ├─ shared/niches.ts             # packs de nicho: academia (padrão) e escola
 ├─ server/
-│  ├─ src/index.ts              # Express, compressão, cache, rotas, estático
-│  ├─ src/db/schema.sql         # DDL idempotente (inclui training_plans)
-│  ├─ src/db/client.ts          # conexão, migrate e migração de actions.kind
+│  ├─ src/index.ts              # Express, CORS, rate limit, cache, rotas, estático
+│  ├─ src/db/schema.sql         # DDL idempotente (treino, financeiro, billing, equipamentos)
+│  ├─ src/db/client.ts          # conexão, migrate e migrações incrementais
 │  ├─ src/db/seed.ts            # gerador de dados fictícios
 │  ├─ src/services/scoring.ts   # motor de risco
 │  ├─ src/services/niche.ts     # resolve o pack da organização
 │  ├─ src/services/outreach.ts  # estratégia, oferta, wa.me
-│  ├─ src/services/problems.ts  # evasão + inadimplência + treino, deduplicados
+│  ├─ src/services/problems.ts  # fachada do motor de problemas
+│  ├─ src/problems/            # context, registry, prioridade e detectores por domínio
+│  ├─ src/services/training.ts  # Pro v2: plano, reavaliação e aderência
+│  ├─ src/services/finance.ts   # recebíveis, contratos e acordos
+│  ├─ src/services/asaas.ts     # cobrança do Farol (mock/real)
 │  ├─ src/services/students.ts  # fila em lote, ficha, follow-up
 │  ├─ src/services/analytics.ts # dashboard, mapa, recuperação, ROI
 │  ├─ src/services/email.ts     # briefing semanal
 │  ├─ src/routes/*.ts           # endpoints
-│  └─ scripts/                  # smoke, scheduler, screenshots, flow, demo estático
+│  └─ scripts/                  # smoke, testes, screenshots, flow, demo estático
 ├─ web/
-│  ├─ src/pages/                # Landing, Hoje, Antecipação, Alunos, Abordagem, Mapa, Recuperação, Ajustes
-│  ├─ src/components/           # design system + abordagem/WhatsApp/ProblemCard
+│  ├─ src/pages/                # Landing, Hoje, Antecipação, Alunos, Abordagem, Treino, Financeiro, Mapa, Recuperação, Ajustes
+│  ├─ src/components/           # design system + abordagem/WhatsApp/ProblemCard/Billing
 │  ├─ src/lib/                  # API, hooks, formatadores, sessão, demo estático
 │  └─ vite.config.ts            # aliases, proxy, base do Pages, code splitting
-├─ docs/                        # arquitetura, API, marca, QA, plano SaaS
+├─ Dockerfile / fly.toml        # API + volume SQLite
+├─ wrangler.toml                # Cloudflare Pages (prévia estática)
+├─ docs/                        # arquitetura, API, marca, QA, deploy, Asaas
 └─ package.json
 ```
 
@@ -736,30 +819,30 @@ npm run seed
 - Screenshots de QA: `server/data/qa/`.
 - O banco e os artefatos de dados são gerados e não entram no Git.
 
-## Prévia estática (GitHub Pages)
+## Prévia estática (Cloudflare Pages / GitHub Pages)
 
 Para apresentar a parceiros sem subir API/banco, existe um modo de demo estática. O
-GitHub Pages serve o front; um snapshot real do seed é carregado como JSON e o cliente de
-demo responde às mesmas rotas em memória.
+Pages serve o front; um snapshot real do seed é carregado como JSON e o cliente de demo
+responde às mesmas rotas em memória.
 
-**URL publicada:** <https://leo-bsb.github.io/farol-amigo-preview/>
+**URL publicada (GitHub Pages):** <https://leo-bsb.github.io/farol-amigo-preview/>
 
-- Cobre a **Academia Movimento** (foco atual) com mais de 100 alunos acionáveis, fichas e
-  abordagem.
-- Ações, e-mail, pesos e importação são **simulados** e não persistem.
+- Cobre a **Academia Movimento** (foco atual) com mais de 100 alunos acionáveis, fichas,
+  abordagem, treino, financeiro e cobrança mock.
+- Ações, treino, financeiro, e-mail, pesos e importação são **simulados** e não persistem.
 - O selo “Prévia estática · dados fictícios” aparece no canto da tela.
-- Usa `HashRouter`, então as rotas ficam `/#/app`, `/#/app/abordagem` etc.
+- Usa `HashRouter`, então as rotas ficam `/#/app`, `/#/app/treino` etc.
 
 Gerar e testar localmente:
 
 ```powershell
-npm run seed
-npm run demo:data
-$env:VITE_STATIC_DEMO="1"; $env:VITE_BASE_PATH="/farol-amigo-preview/"; npm run build
-$env:VITE_BASE_PATH="/farol-amigo-preview/"; npx vite preview --config web/vite.config.ts --port 4173
+npm run build:pages
+npx vite preview --config web/vite.config.ts --port 4173
+$env:STATIC_BASE_URL="http://localhost:4173"; npm run qa:static
 ```
 
-Abra <http://localhost:4173/farol-amigo-preview/>.
+Abra <http://localhost:4173/>. O Cloudflare Pages usa `npm ci && npm run build:pages`,
+output `web/dist` e `wrangler.toml`. Detalhes em [docs/DEPLOY.md](docs/DEPLOY.md).
 
 > O snapshot (`web/public/demo-data.json`) contém apenas dados fictícios do seed. Não use
 > esse modo para dados reais de cliente.
@@ -768,24 +851,25 @@ Abra <http://localhost:4173/farol-amigo-preview/>.
 
 - Rotas do app usam `React.lazy` + `Suspense`; a landing não baixa o chunk de gráficos
   (~397 kB).
-- Entry inicial ~102 kB + React ~166 kB; CSS ~62 kB. O primeiro carregamento da landing
-  fica perto de 100 kB gzip.
-- `compression()` no Express e cache imutável para assets com hash.
-- Fila com quatro consultas por página, não quatro por aluno.
+- Entry inicial ~107 kB + React ~166 kB; CSS ~68 kB. A landing não baixa gráficos.
+- Treino (~22 kB), Financeiro (~32 kB) e Ajustes (~53 kB) entram por rota.
+- `compression()` no Express, cache imutável para assets com hash e `_headers` no Pages.
+- Fila e contexto de problemas em lote; sem consulta por aluno no loop.
 - O motor de abordagem é puro e roda em memória.
+- A prévia estática inclui só os ~108 alunos acionáveis, não a base inteira.
 - Testes de carga e cache de `outreach` por snapshot ficam para bases maiores.
 
 ## O que é real, fictício e fora de escopo
 
-**Real:** motor de risco, modelo de dados, fluxos, UI, e-mail, importação CSV, métricas,
-testes e migrações.
+**Real:** motor de risco, motor multi-domínio, Pro v2, financeiro, checkout Asaas mock,
+modelo de dados, fluxos, UI, e-mail, importação CSV, métricas, testes e migrações.
 
 **Fictício:** organizações, alunos, telefones, e-mails, pagamentos, ações e resultados.
 Os números de recuperação e payback da demonstração não são promessa comercial.
 
 **Fora de escopo por decisão de produto:**
 - login com senha e multiusuário real (hoje é seleção de organização demo);
-- cobrança/assinatura;
+- cobrança real em produção (há checkout/webhook Asaas pré-prontos, mas o modo padrão é mock);
 - envio automático de mensagem para o aluno;
 - integração com ERP/catraca;
 - WhatsApp Cloud API.
@@ -797,11 +881,18 @@ Os números de recuperação e payback da demonstração não são promessa come
 - [Design](docs/DESIGN.md) — identidade e componentes.
 - [Marca](docs/BRAND.md) — tom de voz e copy aprovada.
 - [QA](docs/QA.md) — rodadas de teste e evidências.
+- [QA 2026-11-28](docs/QA-2026-11-28.md) — evidências da rodada multi-domínio/Pro v2.
 - [Plano SaaS](docs/PLANO-SAAS.md) — custo, conversão, retenção e roadmap 30/60/90.
+- [Plano de expansão](docs/PLANO-EXPANSAO.md) — motor de problemas e módulos.
+- [Especificação dos módulos](docs/ESPECIFICACAO-MODULOS.md) — coleta, detectores e impacto.
+- [Piloto para academias](docs/PILOTO-ACADEMIAS.md) — WhatsApp, follow-up, e-mail, objeções e oferta.
+- [Deploy e custos](docs/DEPLOY.md) — Cloudflare Pages, API, free tier e enxugamento.
+- [Asaas](docs/ASAAS.md) — cobrança do Farol, mock, webhook e produção.
 - [Time](docs/TEAM.md) — divisão de frentes.
 
-Próximos bloqueios de produção: Auth real, billing, Postgres/migrações, importação de
-histórico de presença e pagamentos, LGPD, rate limit, observabilidade e CI.
+Próximos bloqueios de produção: Auth real, billing em produção (chave Asaas + CNPJ),
+Postgres/migrações, importação v2 de histórico de presença/pagamento, LGPD,
+observabilidade e backup. Rate limit, CI, CORS allowlist e timezone já estão pré-prontos.
 Antes de abrir o pack de escola, valide o pack de academia com 3–5 pilotos pagos e
 meça ativação, contatos por semana, follow-up, recuperação e payback.
 

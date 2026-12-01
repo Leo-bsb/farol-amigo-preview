@@ -9,12 +9,21 @@
 
 import type {
   ActionRecord,
+  AssessmentRecord,
+  BillingEvent,
+  BillingStatusResponse,
   CreateActionRequest,
   CreateActionResponse,
+  CreateAssessmentRequest,
+  CreateAssessmentResponse,
+  CreateCheckoutRequest,
+  CreateCheckoutResponse,
+  CreateRenegotiationRequest,
   DashboardResponse,
   EmailLogEntry,
   EmailPreviewResponse,
   EmailSettingsResponse,
+  FinanceOverviewResponse,
   ImportCommitResponse,
   ImportPreviewResponse,
   MapResponse,
@@ -23,12 +32,18 @@ import type {
   ProblemCenterResponse,
   QueueItem,
   RecoveryResponse,
+  RenegotiationRecord,
   SendEmailResponse,
   SessionResponse,
   SettingsResponse,
   StudentDetail,
+  SupplierContractItem,
+  TrainingOverviewResponse,
+  TrainingStudent,
   UpdateEmailSettingsRequest,
   UpdateWeightsRequest,
+  UpsertSupplierContractRequest,
+  UpsertTrainingPlanRequest,
 } from "@shared/contracts";
 
 interface StaticDemoData {
@@ -40,6 +55,10 @@ interface StaticDemoData {
   recovery: Record<string, RecoveryResponse>;
   outreach: { all: OutreachPlanResponse; high: OutreachPlanResponse };
   problems: Record<string, ProblemCenterResponse>;
+  training: TrainingOverviewResponse;
+  finance: FinanceOverviewResponse;
+  billing: BillingStatusResponse;
+  billingEvents: BillingEvent[];
   students: { items: QueueItem[]; total: number };
   details: Record<string, StudentDetail>;
   settings: SettingsResponse;
@@ -50,7 +69,7 @@ interface StaticDemoData {
 }
 
 interface DemoRequestOptions {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
   public?: boolean;
 }
@@ -224,6 +243,206 @@ function createPreviewLog(subject: string, recipients: string[]): EmailLogEntry 
   };
 }
 
+function demoToday(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function addDaysDemo(iso: string, days: number): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+function refreshTrainingFlags(item: TrainingStudent): void {
+  const today = demoToday();
+  const flags = new Set(item.flags);
+  for (const flag of [...flags]) {
+    if (
+      flag.startsWith("plan_") ||
+      flag.startsWith("assessment_") ||
+      flag === "adherence_low"
+    ) {
+      flags.delete(flag);
+    }
+  }
+  if (item.planStatus === "missing") flags.add("plan_missing");
+  if (item.planStatus === "stale") flags.add("plan_stale");
+  if (item.nextReviewAt && item.nextReviewAt <= addDaysDemo(today, 7)) {
+    flags.add("plan_review_due");
+  }
+  if (item.assessmentStatus === "missing") flags.add("assessment_missing");
+  if (item.assessmentStatus === "overdue") flags.add("assessment_overdue");
+  if (item.assessmentStatus === "due") flags.add("assessment_due_soon");
+  if (item.adherencePct !== null && item.adherencePct < 60) flags.add("adherence_low");
+  item.flags = [...flags];
+}
+
+function trainingItem(studentId: string): TrainingStudent {
+  const item = current().training.items.find((entry) => entry.studentId === studentId);
+  if (!item) throw new Error("Aluno indisponível nesta prévia.");
+  return item;
+}
+
+function updateTrainingPlanDemo(
+  studentId: string,
+  body: UpsertTrainingPlanRequest,
+): TrainingStudent {
+  const item = trainingItem(studentId);
+  item.instructor = body.instructor ?? item.instructor;
+  item.planStatus = body.status ?? "active";
+  item.planUpdatedAt = demoToday();
+  item.prescribedSessionsPerWeek =
+    body.prescribedSessionsPerWeek ?? item.prescribedSessionsPerWeek;
+  item.nextReviewAt =
+    body.nextReviewAt ?? addDaysDemo(demoToday(), 90);
+  item.adherencePct =
+    item.prescribedSessionsPerWeek && item.prescribedSessionsPerWeek > 0
+      ? item.adherencePct
+      : null;
+  refreshTrainingFlags(item);
+  return item;
+}
+
+function createAssessmentDemo(body: CreateAssessmentRequest): CreateAssessmentResponse {
+  const item = trainingItem(body.studentId);
+  const date = body.date ?? demoToday();
+  const nextDueAt =
+    body.nextDueAt ?? addDaysDemo(date, 120);
+  const assessment: AssessmentRecord = {
+    id: demoId("asm_demo"),
+    studentId: body.studentId,
+    date,
+    type: body.type ?? "periodic",
+    professional: body.professional ?? item.instructor,
+    nextDueAt,
+  };
+  item.lastAssessmentAt = date;
+  item.assessmentDueAt = nextDueAt;
+  const delta = Math.round(
+    (Date.parse(`${nextDueAt}T00:00:00Z`) - Date.parse(`${demoToday()}T00:00:00Z`)) /
+      86_400_000,
+  );
+  item.assessmentStatus = delta < 0 ? "overdue" : delta <= 7 ? "due" : "ok";
+  refreshTrainingFlags(item);
+  return { assessment, training: item };
+}
+
+function matchesTrainingStatus(item: TrainingStudent, status: string): boolean {
+  if (!status || status === "all") return true;
+  if (status === "missing") return item.planStatus === "missing";
+  if (status === "stale") return item.planStatus === "stale";
+  if (status === "assessment_overdue") return item.assessmentStatus === "overdue";
+  if (status === "assessment_due") return item.assessmentStatus === "due";
+  if (status === "adherence_low") return item.flags.includes("adherence_low");
+  return true;
+}
+
+function recalcFinanceSummary(): void {
+  const finance = current().finance;
+  const overdue = finance.receivables.filter((item) => item.status === "late");
+  const dueSoon = finance.receivables.filter((item) => item.status === "open");
+  const active = finance.contracts.filter(
+    (contract) => contract.status === "active" || contract.status === "expiring",
+  );
+  const today = demoToday();
+  finance.summary.overdueCents = overdue.reduce((sum, item) => sum + item.amountCents, 0);
+  finance.summary.overdueStudents = overdue.length;
+  finance.summary.cardFailed = finance.receivables.filter(
+    (item) => item.cardStatus === "failed",
+  ).length;
+  finance.summary.dueSoonCents = dueSoon.reduce((sum, item) => sum + item.amountCents, 0);
+  finance.summary.contractsMonthlyCents = active.reduce(
+    (sum, contract) => sum + contract.monthlyValueCents,
+    0,
+  );
+  finance.summary.contractsRenewing = finance.contracts.filter(
+    (contract) =>
+      contract.status !== "cancelled" &&
+      contract.autoRenew &&
+      contract.endsAt !== null &&
+      contract.endsAt <= addDaysDemo(today, 30),
+  ).length;
+  finance.summary.contractsAdjusting = finance.contracts.filter(
+    (contract) =>
+      contract.status !== "cancelled" &&
+      contract.nextAdjustmentAt !== null &&
+      contract.nextAdjustmentAt <= addDaysDemo(today, 30),
+  ).length;
+}
+
+function createContractDemo(body: UpsertSupplierContractRequest): SupplierContractItem {
+  const contract: SupplierContractItem = {
+    id: demoId("ctr_demo"),
+    supplier: body.supplier,
+    category: body.category,
+    unitId: body.unitId ?? null,
+    unitName: null,
+    monthlyValueCents: body.monthlyValueCents,
+    startsAt: body.startsAt ?? null,
+    endsAt: body.endsAt ?? null,
+    autoRenew: body.autoRenew ?? false,
+    noticeDays: body.noticeDays ?? 30,
+    nextAdjustmentAt: body.nextAdjustmentAt ?? null,
+    adjustmentIndex: body.adjustmentIndex ?? null,
+    documentUrl: body.documentUrl ?? null,
+    status: body.status ?? "active",
+  };
+  current().finance.contracts = [...current().finance.contracts, contract];
+  recalcFinanceSummary();
+  return contract;
+}
+
+function updateContractDemo(
+  id: string,
+  body: Partial<UpsertSupplierContractRequest>,
+): SupplierContractItem {
+  const contract = current().finance.contracts.find((item) => item.id === id);
+  if (!contract) throw new Error("Contrato indisponível nesta prévia.");
+  Object.assign(contract, body);
+  recalcFinanceSummary();
+  return contract;
+}
+
+function deleteContractDemo(id: string): { ok: true } {
+  const contract = current().finance.contracts.find((item) => item.id === id);
+  if (!contract) throw new Error("Contrato indisponível nesta prévia.");
+  contract.status = "cancelled";
+  recalcFinanceSummary();
+  return { ok: true };
+}
+
+function createRenegotiationDemo(body: CreateRenegotiationRequest): RenegotiationRecord {
+  return {
+    id: demoId("ren_demo"),
+    studentId: body.studentId,
+    originalAmountCents: body.originalAmountCents,
+    agreedAmountCents: body.agreedAmountCents,
+    installments: body.installments,
+    firstDueDate: body.firstDueDate,
+    status: "active",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function createCheckoutDemo(body: CreateCheckoutRequest): CreateCheckoutResponse {
+  const billing = current().billing;
+  billing.status = "mock";
+  billing.provider = "mock";
+  billing.mock = true;
+  billing.customerId = `mock_cus_${billing.orgId}`;
+  billing.subscriptionId = `mock_sub_${billing.orgId}`;
+  billing.checkoutUrl = `${window.location.origin}${window.location.pathname}#/app/ajustes?billing=mock`;
+  return {
+    provider: "mock",
+    mock: true,
+    checkoutUrl: billing.checkoutUrl,
+    customerId: billing.customerId,
+    subscriptionId: billing.subscriptionId,
+    status: "mock",
+  };
+}
+
 export async function staticDemoRequest<T>(
   path: string,
   options: DemoRequestOptions = {},
@@ -314,6 +533,81 @@ export async function staticDemoRequest<T>(
   if (pathname === "/problems") {
     const horizon = params.get("horizon") ?? "7";
     return (current().problems[horizon] ?? current().problems["7"]) as T;
+  }
+
+  /* Pro v2 — treino e reavaliação ------------------------------------ */
+  if (pathname === "/training/overview") {
+    const status = params.get("status") ?? "all";
+    const instructor = (params.get("instructor") ?? "").trim().toLowerCase();
+    const items = current().training.items.filter(
+      (item) =>
+        matchesTrainingStatus(item, status) &&
+        (!instructor || (item.instructor ?? "").toLowerCase() === instructor),
+    );
+    return { ...current().training, items } as T;
+  }
+
+  const planByPath = pathname.match(/^\/training\/plans\/([^/]+)$/);
+  const planByAlias = pathname.match(/^\/training\/([^/]+)\/plan$/);
+  const planStudentId = planByPath?.[1] ?? planByAlias?.[1];
+  if (planStudentId && (method === "PUT" || method === "POST")) {
+    return updateTrainingPlanDemo(
+      decodeURIComponent(planStudentId),
+      body as unknown as UpsertTrainingPlanRequest,
+    ) as T;
+  }
+
+  if (pathname === "/training/assessments" && method === "POST") {
+    return createAssessmentDemo(body as unknown as CreateAssessmentRequest) as T;
+  }
+
+  /* Financeiro ------------------------------------------------------- */
+  if (pathname === "/finance/overview") {
+    const status = params.get("status") ?? "all";
+    const receivables = current().finance.receivables.filter((item) => {
+      if (status === "overdue") return item.status === "late";
+      if (status === "due_soon") return item.status === "open";
+      if (status === "card_failed") return item.cardStatus === "failed";
+      return true;
+    });
+    return { ...current().finance, receivables } as T;
+  }
+
+  if (pathname === "/finance/contracts" && method === "GET") {
+    return current().finance.contracts as T;
+  }
+
+  if (pathname === "/finance/contracts" && method === "POST") {
+    return createContractDemo(body as unknown as UpsertSupplierContractRequest) as T;
+  }
+
+  const contractMatch = pathname.match(/^\/finance\/contracts\/([^/]+)$/);
+  if (contractMatch?.[1] && method === "PUT") {
+    return updateContractDemo(
+      decodeURIComponent(contractMatch[1]),
+      body as unknown as Partial<UpsertSupplierContractRequest>,
+    ) as T;
+  }
+
+  if (contractMatch?.[1] && method === "DELETE") {
+    return deleteContractDemo(decodeURIComponent(contractMatch[1])) as T;
+  }
+
+  if (pathname === "/finance/renegotiations" && method === "POST") {
+    return createRenegotiationDemo(body as unknown as CreateRenegotiationRequest) as T;
+  }
+
+  /* Cobrança do Farol (mock) ---------------------------------------- */
+  if (pathname === "/billing/status") {
+    return current().billing as T;
+  }
+
+  if (pathname === "/billing/checkout" && method === "POST") {
+    return createCheckoutDemo(body as unknown as CreateCheckoutRequest) as T;
+  }
+
+  if (pathname === "/billing/events") {
+    return current().billingEvents as T;
   }
 
   /* Configurações ---------------------------------------------------- */

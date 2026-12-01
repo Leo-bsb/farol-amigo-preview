@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Nichos
+        run: npm run qa:niche
+
+      - name: Abordagem
+        run: npm run qa:outreach
+
+      - name: Scheduler
+        run: npm run qa:scheduler
+
+      - name: Motor de problemas
+        run: npm run qa:problems
+
+      - name: Pro v2 — treino
+        run: npm run qa:training
+
+      - name: Financeiro
+        run: npm run qa:finance
+
+      - name: Cobrança Asaas (mock)
+        run: npm run qa:billing
+
+      - name: Auditoria de dependências de produção
+        run: npm audit --omit=dev
+
+      - name: Build
+        run: npm run build

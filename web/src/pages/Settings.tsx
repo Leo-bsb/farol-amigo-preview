@@ -17,6 +17,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { BillingSection } from "@/components/BillingSection";
 import { EmptyState } from "@/components/EmptyState";
 import { EmailSettingsSection } from "@/components/EmailSettingsSection";
 import { PageHeader } from "@/components/PageHeader";
@@ -857,6 +858,8 @@ export function Settings() {
           />
         )}
       </section>
+
+      <BillingSection />
     </div>
   );
 }

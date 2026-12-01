@@ -43,6 +43,8 @@ export interface OrgSummary {
   monthlyFeeCents: number;
   units: number;
   students: number;
+  /** Módulos efetivos (plano + override). A UI usa para esconder/bloquear telas. */
+  modules: ModuleId[];
   /** Frase curta usada nos cartões de demonstração. */
   tagline: string;
 }
@@ -146,10 +148,55 @@ export interface OutreachPlanResponse {
 /* Centro de problemas (antecipação)                                   */
 /* ------------------------------------------------------------------ */
 
-export type ProblemType = "churn" | "payment" | "training" | "compound";
+export type ProblemType =
+  | "churn"
+  | "payment"
+  | "training"
+  | "compound"
+  | "occupancy"
+  | "equipment"
+  | "contracts"
+  | "team";
+
+/** Domínio de problema. Também é o identificador de módulo comercial. */
+export type ProblemDomain =
+  | "retention"
+  | "occupancy"
+  | "training"
+  | "team"
+  | "equipment"
+  | "receivables"
+  | "contracts"
+  | "reputation";
+
+export type ModuleId = ProblemDomain;
+
+export type ProblemSubjectKind =
+  | "student"
+  | "class"
+  | "unit"
+  | "asset"
+  | "contract"
+  | "employee";
+
 export type ProblemConfidence = "low" | "medium" | "high";
-export type ProblemStatus = "open" | "monitoring";
-export type ProblemActionKind = "contact" | "payment" | "training" | "review";
+export type ProblemStatus =
+  | "open"
+  | "monitoring"
+  | "in_progress"
+  | "resolved"
+  | "dismissed";
+
+export type ProblemActionKind =
+  | "contact"
+  | "payment"
+  | "training"
+  | "review"
+  | "maintenance"
+  | "schedule"
+  | "renegotiate"
+  | "assign"
+  | "inspect";
 
 export interface ProblemEvidence {
   code: string;
@@ -157,6 +204,16 @@ export interface ProblemEvidence {
   detail: string;
   /** Pontuação/força do sinal quando aplicável. */
   points?: number;
+  /** Origem do dado: attendance, payments, equipment, contracts etc. */
+  source?: string;
+}
+
+/** Parcela do impacto financeiro, com o método explícito. */
+export interface ProblemImpactItem {
+  label: string;
+  cents: number;
+  /** Ex.: "3 mensalidades", "4 semanas de vaga", "reparo estimado". */
+  method: string;
 }
 
 export interface ProblemAction {
@@ -168,13 +225,18 @@ export interface ProblemAction {
 }
 
 export interface ProblemSubject {
-  kind: "student" | "class" | "unit";
+  kind: ProblemSubjectKind;
   id: string;
   label: string;
+  /** Rota opcional para abrir a ficha/tela do sujeito. */
+  href?: string;
 }
 
 export interface Problem {
   id: string;
+  domain: ProblemDomain;
+  /** Código estável do detector, ex.: "class_underfilled". */
+  code: string;
   type: ProblemType;
   typeLabel: string;
   subject: ProblemSubject;
@@ -188,14 +250,25 @@ export interface Problem {
   };
   confidence: ProblemConfidence;
   impactCents: number;
+  /** Obrigatório para problemas novos; mantém a fórmula visível. */
+  impactBreakdown: ProblemImpactItem[];
   evidence: ProblemEvidence[];
   actions: ProblemAction[];
   status: ProblemStatus;
+  owner?: string | null;
+  dueAt?: string | null;
   studentId: string | null;
-  /** Sinais de base que compõem o problema (churn, payment, training). */
-  signals: ProblemType[];
+  /** Sinais/códigos que compõem o problema. */
+  signals: string[];
   /** Presente quando o problema é de aluno. Reaproveita a ficha/fila existente. */
   student: QueueItem | null;
+}
+
+export interface ProblemDomainSummary {
+  domain: ProblemDomain;
+  label: string;
+  count: number;
+  impactCents: number;
 }
 
 export interface ProblemSummary {
@@ -203,6 +276,18 @@ export interface ProblemSummary {
   open: number;
   impactCents: number;
   byType: { type: ProblemType; label: string; count: number; impactCents: number }[];
+  byDomain: ProblemDomainSummary[];
+}
+
+export interface ModuleSummary {
+  id: ModuleId;
+  name: string;
+  description: string;
+  enabled: boolean;
+  /** Rótulo do plano mínimo que inclui o módulo. */
+  planLabel: string;
+  /** Explica por que está bloqueado, quando aplicável. */
+  lockedReason: string | null;
 }
 
 export interface ProblemCenterResponse {
@@ -211,7 +296,14 @@ export interface ProblemCenterResponse {
   generatedAt: string;
   headline: string;
   summary: ProblemSummary;
+  modules: ModuleSummary[];
   problems: Problem[];
+}
+
+export interface UpdateProblemStateRequest {
+  status: "open" | "in_progress" | "resolved" | "dismissed";
+  owner?: string;
+  note?: string;
 }
 
 /**
@@ -607,6 +699,228 @@ export interface SendEmailResponse {
   /** true quando não há RESEND_API_KEY e o e-mail foi gravado em disco. */
   preview: boolean;
   outboxFile: string | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Pro v2 — treino e reavaliação                                       */
+/* ------------------------------------------------------------------ */
+
+export type TrainingPlanStatus = "active" | "stale" | "missing";
+export type AssessmentStatus = "ok" | "due" | "overdue" | "missing";
+export type TrainingFlag =
+  | "plan_missing"
+  | "plan_stale"
+  | "plan_review_due"
+  | "adherence_low"
+  | "assessment_missing"
+  | "assessment_overdue"
+  | "assessment_due_soon";
+
+export interface AssessmentRecord {
+  id: string;
+  studentId: string;
+  date: string;
+  type: string;
+  professional: string | null;
+  nextDueAt: string | null;
+}
+
+export interface TrainingStudent {
+  studentId: string;
+  name: string;
+  unitName: string;
+  planName: string;
+  phone: string;
+  instructor: string | null;
+  planStatus: TrainingPlanStatus;
+  planUpdatedAt: string | null;
+  nextReviewAt: string | null;
+  prescribedSessionsPerWeek: number | null;
+  adherencePct: number | null;
+  lastAssessmentAt: string | null;
+  assessmentDueAt: string | null;
+  assessmentStatus: AssessmentStatus;
+  flags: TrainingFlag[];
+}
+
+export interface TrainingInstructorSummary {
+  name: string;
+  students: number;
+  overdue: number;
+  missing: number;
+}
+
+export interface TrainingOverviewResponse {
+  org: OrgSummary;
+  generatedAt: string;
+  summary: {
+    activeStudents: number;
+    withPlan: number;
+    planMissing: number;
+    planStale: number;
+    assessmentOverdue: number;
+    assessmentDueSoon: number;
+    adherenceLow: number;
+  };
+  instructors: TrainingInstructorSummary[];
+  items: TrainingStudent[];
+}
+
+export interface UpsertTrainingPlanRequest {
+  instructor?: string;
+  status?: "active" | "stale";
+  prescribedSessionsPerWeek?: number | null;
+  startedAt?: string | null;
+  nextReviewAt?: string | null;
+}
+
+export interface CreateAssessmentRequest {
+  studentId: string;
+  date?: string;
+  type?: string;
+  professional?: string | null;
+  nextDueAt?: string | null;
+}
+
+export interface CreateAssessmentResponse {
+  assessment: AssessmentRecord;
+  training: TrainingStudent;
+}
+
+/* ------------------------------------------------------------------ */
+/* Financeiro — recebíveis e contratos                                 */
+/* ------------------------------------------------------------------ */
+
+export interface ReceivableItem {
+  studentId: string;
+  studentName: string;
+  unitName: string;
+  phone: string;
+  dueDate: string;
+  amountCents: number;
+  status: "open" | "late";
+  daysOverdue: number;
+  cardStatus: "active" | "failed" | "expiring" | "unknown";
+  attempts: number;
+  lastAttemptAt: string | null;
+  contractEndsAt: string | null;
+}
+
+export interface SupplierContractItem {
+  id: string;
+  supplier: string;
+  category: string;
+  unitId: string | null;
+  unitName: string | null;
+  monthlyValueCents: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  autoRenew: boolean;
+  noticeDays: number;
+  nextAdjustmentAt: string | null;
+  adjustmentIndex: string | null;
+  documentUrl: string | null;
+  status: "active" | "expiring" | "cancelled" | "expired";
+}
+
+export interface FinanceOverviewResponse {
+  org: OrgSummary;
+  generatedAt: string;
+  summary: {
+    overdueCents: number;
+    overdueStudents: number;
+    cardFailed: number;
+    dueSoonCents: number;
+    contractsMonthlyCents: number;
+    contractsRenewing: number;
+    contractsAdjusting: number;
+  };
+  receivables: ReceivableItem[];
+  contracts: SupplierContractItem[];
+}
+
+export interface UpsertSupplierContractRequest {
+  supplier: string;
+  category: string;
+  unitId?: string | null;
+  monthlyValueCents: number;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  autoRenew?: boolean;
+  noticeDays?: number;
+  nextAdjustmentAt?: string | null;
+  adjustmentIndex?: string | null;
+  documentUrl?: string | null;
+  status?: "active" | "expiring" | "cancelled" | "expired";
+}
+
+export interface CreateRenegotiationRequest {
+  studentId: string;
+  originalAmountCents: number;
+  agreedAmountCents: number;
+  installments: number;
+  firstDueDate: string;
+}
+
+export interface RenegotiationRecord {
+  id: string;
+  studentId: string;
+  originalAmountCents: number;
+  agreedAmountCents: number;
+  installments: number;
+  firstDueDate: string;
+  status: "active" | "broken" | "completed";
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Cobrança do Farol — Asaas                                            */
+/* ------------------------------------------------------------------ */
+
+export type BillingStatus = "trial" | "active" | "past_due" | "cancelled" | "mock";
+
+export interface BillingStatusResponse {
+  orgId: string;
+  status: BillingStatus;
+  provider: "asaas" | "mock";
+  plan: string;
+  monthlyFeeCents: number;
+  trialEndsAt: string | null;
+  customerId: string | null;
+  subscriptionId: string | null;
+  checkoutUrl: string | null;
+  lastEventAt: string | null;
+  /** true quando não há ASAAS_API_KEY e nenhuma cobrança real será feita. */
+  mock: boolean;
+}
+
+export interface CreateCheckoutRequest {
+  plan?: "Essencial" | "Rede";
+  /** CPF/CNPJ do responsável; obrigatório apenas no modo Asaas real. */
+  document?: string;
+  /** E-mail de cobrança; sem ele, usa o primeiro destinatário do e-mail semanal. */
+  email?: string;
+}
+
+export interface CreateCheckoutResponse {
+  provider: "asaas" | "mock";
+  mock: boolean;
+  checkoutUrl: string | null;
+  customerId: string | null;
+  subscriptionId: string | null;
+  status: BillingStatus;
+}
+
+export interface BillingEvent {
+  id: string;
+  orgId: string;
+  provider: "asaas" | "mock";
+  eventType: string;
+  externalId: string;
+  status: string;
+  receivedAt: string;
+  processedAt: string | null;
 }
 
 /* ------------------------------------------------------------------ */

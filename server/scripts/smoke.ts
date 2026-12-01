@@ -159,9 +159,53 @@ const ACTION_OUTCOMES = ["pending", "reached", "returned", "refused", "no_answer
 const PAYMENT_STATUSES = ["paid", "late", "open"] as const;
 const OUTREACH_CHANNELS = ["whatsapp", "ligacao", "presencial"] as const;
 const OUTREACH_TONES = ["urgent", "warm", "practical", "direct"] as const;
-const PROBLEM_TYPES = ["churn", "payment", "training", "compound"] as const;
+const PROBLEM_TYPES = [
+  "churn",
+  "payment",
+  "training",
+  "compound",
+  "occupancy",
+  "equipment",
+  "contracts",
+  "team",
+] as const;
+const PROBLEM_DOMAINS = [
+  "retention",
+  "occupancy",
+  "training",
+  "team",
+  "equipment",
+  "receivables",
+  "contracts",
+  "reputation",
+] as const;
+const PROBLEM_SUBJECTS = [
+  "student",
+  "class",
+  "unit",
+  "asset",
+  "contract",
+  "employee",
+] as const;
 const PROBLEM_CONFIDENCES = ["low", "medium", "high"] as const;
-const PROBLEM_STATUSES = ["open", "monitoring"] as const;
+const PROBLEM_STATUSES = [
+  "open",
+  "monitoring",
+  "in_progress",
+  "resolved",
+  "dismissed",
+] as const;
+const PROBLEM_ACTIONS = [
+  "contact",
+  "payment",
+  "training",
+  "review",
+  "maintenance",
+  "schedule",
+  "renegotiate",
+  "assign",
+  "inspect",
+] as const;
 
 function validateOrg(value: unknown, path: string): OrgSummary {
   const bag = record(value, path);
@@ -244,12 +288,34 @@ function validateProblemCenter(value: unknown): ProblemCenterResponse {
     num(row, "count", `problems.summary.byType[${index}]`);
     num(row, "impactCents", `problems.summary.byType[${index}]`);
   });
+  arr(summary, "byDomain", "problems.summary").forEach((item, index) => {
+    const row = record(item, `problems.summary.byDomain[${index}]`);
+    oneOf(row, "domain", `problems.summary.byDomain[${index}]`, PROBLEM_DOMAINS);
+    str(row, "label", `problems.summary.byDomain[${index}]`);
+    num(row, "count", `problems.summary.byDomain[${index}]`);
+    num(row, "impactCents", `problems.summary.byDomain[${index}]`);
+  });
+
+  const modules = arr(bag, "modules", "problems");
+  expect(modules.length > 0, "problems.modules: vazio");
+  modules.forEach((item, index) => {
+    const path = `problems.modules[${index}]`;
+    const row = record(item, path);
+    oneOf(row, "id", path, PROBLEM_DOMAINS);
+    str(row, "name", path);
+    str(row, "description", path);
+    bool(row, "enabled", path);
+    str(row, "planLabel", path);
+    nullableStr(row, "lockedReason", path);
+  });
 
   const problems = arr(bag, "problems", "problems");
   problems.forEach((item, index) => {
     const path = `problems.problems[${index}]`;
     const problem = record(item, path);
     str(problem, "id", path);
+    oneOf(problem, "domain", path, PROBLEM_DOMAINS);
+    str(problem, "code", path);
     oneOf(problem, "type", path, PROBLEM_TYPES);
     str(problem, "typeLabel", path);
     str(problem, "title", path);
@@ -258,11 +324,14 @@ function validateProblemCenter(value: unknown): ProblemCenterResponse {
     oneOf(problem, "status", path, PROBLEM_STATUSES);
     num(problem, "impactCents", path);
     nullableStr(problem, "studentId", path);
+    nullableStr(problem, "owner", path);
+    nullableStr(problem, "dueAt", path);
 
     const subject = record(problem.subject, `${path}.subject`);
-    oneOf(subject, "kind", `${path}.subject`, ["student", "class", "unit"] as const);
+    oneOf(subject, "kind", `${path}.subject`, PROBLEM_SUBJECTS);
     str(subject, "id", `${path}.subject`);
     str(subject, "label", `${path}.subject`);
+    if (subject.href !== undefined) str(subject, "href", `${path}.subject`);
 
     const window = record(problem.predictedWindow, `${path}.predictedWindow`);
     str(window, "label", `${path}.predictedWindow`);
@@ -272,9 +341,20 @@ function validateProblemCenter(value: unknown): ProblemCenterResponse {
 
     arr(problem, "signals", path).forEach((signal, signalIndex) => {
       expect(
-        typeof signal === "string" && (PROBLEM_TYPES as readonly string[]).includes(signal),
-        `${path}.signals[${signalIndex}]: tipo inválido`,
+        typeof signal === "string" && signal.length > 0,
+        `${path}.signals[${signalIndex}]: string não vazia esperada`,
       );
+    });
+
+    const breakdown = arr(problem, "impactBreakdown", path);
+    if (problem.impactCents !== 0) {
+      expect(breakdown.length > 0, `${path}.impactBreakdown: vazio com impacto > 0`);
+    }
+    breakdown.forEach((entry, breakdownIndex) => {
+      const row = record(entry, `${path}.impactBreakdown[${breakdownIndex}]`);
+      str(row, "label", `${path}.impactBreakdown[${breakdownIndex}]`);
+      num(row, "cents", `${path}.impactBreakdown[${breakdownIndex}]`);
+      str(row, "method", `${path}.impactBreakdown[${breakdownIndex}]`);
     });
 
     const evidence = arr(problem, "evidence", path);
@@ -285,6 +365,7 @@ function validateProblemCenter(value: unknown): ProblemCenterResponse {
       str(row, "label", `${path}.evidence[${evidenceIndex}]`);
       str(row, "detail", `${path}.evidence[${evidenceIndex}]`);
       if (row.points !== undefined) num(row, "points", `${path}.evidence[${evidenceIndex}]`);
+      if (row.source !== undefined) str(row, "source", `${path}.evidence[${evidenceIndex}]`);
     });
 
     const actions = arr(problem, "actions", path);
@@ -294,12 +375,7 @@ function validateProblemCenter(value: unknown): ProblemCenterResponse {
       str(row, "title", `${path}.actions[${actionIndex}]`);
       str(row, "owner", `${path}.actions[${actionIndex}]`);
       str(row, "dueAt", `${path}.actions[${actionIndex}]`);
-      oneOf(row, "kind", `${path}.actions[${actionIndex}]`, [
-        "contact",
-        "payment",
-        "training",
-        "review",
-      ] as const);
+      oneOf(row, "kind", `${path}.actions[${actionIndex}]`, PROBLEM_ACTIONS);
     });
 
     if (problem.student !== null) validateQueueItem(problem.student, `${path}.student`);
@@ -1085,6 +1161,124 @@ async function main(): Promise<void> {
       `problems 30d: tipos ${[...types].join(", ")}`,
     );
     return `${center.summary.total} problemas · sinais ${[...types].join(", ")}`;
+  });
+
+  await check("GET /problems?domain=equipment filtra o domínio", async () => {
+    const response = await api("/problems?horizon=90&domain=equipment", { token: acadToken });
+    expectStatus(response, 200, "/problems?domain=equipment");
+    const center = validateProblemCenter(response.body);
+    expect(center.problems.length > 0, "problems equipment: vazio no seed");
+    expect(
+      center.problems.every((problem) => problem.domain === "equipment"),
+      "problems equipment: domínio misturado",
+    );
+    return `${center.problems.length} problemas de equipamento`;
+  });
+
+  await check("POST /problems/:id/state resolve e some da fila", async () => {
+    const before = validateProblemCenter(
+      (await api("/problems?horizon=90&domain=equipment", { token: acadToken })).body,
+    );
+    const target = before.problems[0];
+    expect(target !== undefined, "problems state: nenhum equipamento para resolver");
+    const response = await api(`/problems/${encodeURIComponent(target.id)}/state`, {
+      token: acadToken,
+      method: "POST",
+      body: { status: "resolved", owner: "QA" },
+    });
+    expectStatus(response, 200, "POST /problems/:id/state");
+    const solved = record(response.body, "problem");
+    expect(solved.status === "resolved", `problem.status: ${String(solved.status)}`);
+    const after = validateProblemCenter(
+      (await api("/problems?horizon=90&domain=equipment", { token: acadToken })).body,
+    );
+    expect(
+      !after.problems.some((problem) => problem.id === target.id),
+      "problems state: resolvido continua na fila",
+    );
+    return `${target.id} resolvido e removido`;
+  });
+
+  await check("GET /modules lista e bloqueia por plano", async () => {
+    const response = await api("/modules", { token: idiomaToken });
+    expectStatus(response, 200, "/modules");
+    const modules = arr({ modules: response.body }, "modules", "modules");
+    expect(modules.length > 0, "modules: vazio");
+    const equipment = modules.find((item) => record(item, "module").id === "equipment");
+    expect(equipment !== undefined, "modules: equipamentos ausente");
+    expect(record(equipment, "module").enabled === false, "modules: escola não deveria ter equipamentos");
+    return `${modules.length} módulos, equipamentos bloqueado`;
+  });
+
+  await check("GET /training/overview + shape", async () => {
+    const response = await api("/training/overview", { token: acadToken });
+    expectStatus(response, 200, "/training/overview");
+    const bag = record(response.body, "training");
+    const summary = record(bag.summary, "training.summary");
+    num(summary, "activeStudents", "training.summary");
+    num(summary, "withPlan", "training.summary");
+    num(summary, "planMissing", "training.summary");
+    const items = arr(bag, "items", "training");
+    expect(items.length > 0, "training.items: vazio");
+    const first = record(items[0], "training.items[0]");
+    str(first, "studentId", "training.items[0]");
+    str(first, "name", "training.items[0]");
+    return `${items.length} alunos no recorte de treino`;
+  });
+
+  await check("GET /finance/overview + shape", async () => {
+    const response = await api("/finance/overview", { token: acadToken });
+    expectStatus(response, 200, "/finance/overview");
+    const bag = record(response.body, "finance");
+    const summary = record(bag.summary, "finance.summary");
+    num(summary, "overdueCents", "finance.summary");
+    num(summary, "contractsMonthlyCents", "finance.summary");
+    const receivables = arr(bag, "receivables", "finance");
+    const contracts = arr(bag, "contracts", "finance");
+    expect(receivables.length > 0, "finance.receivables: vazio");
+    expect(contracts.length > 0, "finance.contracts: vazio");
+    return `${receivables.length} recebíveis · ${contracts.length} contratos`;
+  });
+
+  await check("GET /billing/status em modo mock", async () => {
+    const response = await api("/billing/status", { token: acadToken });
+    expectStatus(response, 200, "/billing/status");
+    const bag = record(response.body, "billing");
+    expect(bool(bag, "mock", "billing") === true, "billing.mock: esperado true sem ASAAS_API_KEY");
+    str(bag, "status", "billing");
+    return `${bag.status} · provider ${String(bag.provider)}`;
+  });
+
+  await check("POST /billing/checkout + webhook ativa a org", async () => {
+    const checkout = await api("/billing/checkout", {
+      token: acadToken,
+      method: "POST",
+      body: { plan: "Rede" },
+    });
+    expectStatus(checkout, 200, "/billing/checkout");
+    const checkoutBag = record(checkout.body, "checkout");
+    expect(bool(checkoutBag, "mock", "checkout") === true, "checkout.mock: esperado true");
+    const webhook = await api("/webhooks/asaas", {
+      method: "POST",
+      body: {
+        id: `evt_smoke_${Date.now()}`,
+        event: "PAYMENT_RECEIVED",
+        payment: { externalReference: "acad-movimento" },
+      },
+    });
+    expectStatus(webhook, 200, "/webhooks/asaas");
+    const status = await api("/billing/status", { token: acadToken });
+    const bag = record(status.body, "billing");
+    expect(bag.status === "active", `billing.status após webhook: ${String(bag.status)}`);
+    return "checkout mock + webhook active";
+  });
+
+  await check("módulo treino bloqueado no plano Essencial", async () => {
+    const response = await api("/training/overview", { token: idiomaToken });
+    expectStatus(response, 403, "/training/overview escola");
+    const error = validateApiError(response.body, "error");
+    expect(error.error === "module_locked", `error.error: ${error.error}`);
+    return error.message;
   });
 
   await check("GET /students paginação", async () => {

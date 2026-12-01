@@ -115,6 +115,46 @@ mesmo backend, schema e motor de risco.
 copy. `segment` escolhe o pack; `QueueItem.niche` leva a escolha para a UI. Novo nicho é
 configuração + seed, não um novo produto.
 
+**2026-11-28 · O motor de problemas é multi-domínio, não um ERP**
+O centro de problemas passa a ter `domain`, `code`, `impactBreakdown` e sujeitos além de
+aluno (turma, ativo, contrato, funcionário). Retenção continua sendo o núcleo; ocupação,
+treino/reavaliação, equipe, equipamentos, recebíveis e contratos entram como packs de
+detectores.
+*Por quê:* aumentar ticket e valor sem transformar o Farol em um conjunto de ferramentas
+desconexas.
+*Consequência:* um domínio novo é um detector + dados, não um novo backend. O plano
+comercial usa entitlements em `shared/modules.ts`; o Essencial mantém só retenção e a demo
+mostra todos os módulos. Impacto financeiro é normalizado por mês e sempre traz o método
+visível; contratos não somam o valor anual ao “em jogo”.
+
+**2026-11-28 · Estado do problema é persistido; o problema é calculado**
+`problem_states` guarda `open`, `in_progress`, `resolved` e `dismissed` por
+`org + domain + subject + code`. O detector continua determinístico e recalculável.
+*Consequência:* resolver/descartar não altera o dado de origem e o reseed limpa os estados.
+
+**2026-11-28 · Cobrança Asaas em modo mock por padrão**
+O checkout e o webhook do Asaas existem, mas sem `ASAAS_API_KEY` tudo roda em mock e
+nenhuma cobrança real é feita.
+*Por quê:* o produto precisa ficar em custo zero até o primeiro cliente pagante e não pode
+arriscar cobrança acidental em demonstração.
+*Consequência:* `billing_events` guarda idempotência; o modo real exige chave, documento e
+e-mail. A cobrança dos recebíveis da academia continua por CSV; conector Asaas por tenant
+fica para depois.
+
+**2026-11-28 · Cloudflare Pages para o front, API separada**
+A prévia gratuita usa Pages + snapshot estático; a API real sobe em Docker/Fly/Render com
+volume SQLite quando houver piloto.
+*Por quê:* Pages é gratuito e não roda o Express/SQLite; separar o front mantém o custo zero
+na prospecção.
+*Consequência:* o front aceita `VITE_API_BASE_URL`; a API exige `CORS_ORIGIN`; o build
+estático usa `HashRouter` e `_redirects`.
+
+**2026-11-28 · Fuso da aplicação explícito**
+`todayISO` usa `APP_TIMEZONE` (padrão `America/Sao_Paulo`), não o fuso do host.
+*Por quê:* em container UTC, “hoje” virava o dia seguinte à noite e alterava score, fila e
+agenda.
+*Consequência:* deploy deve definir `APP_TIMEZONE`; `nowISO` continua UTC para logs.
+
 **2026-11-26 · Dados fictícios reprodutíveis**
 `SEED=20261126` no gerador. Mesmo banco em qualquer máquina.
 *Consequência:* screenshots, QA e demonstração comercial mostram sempre os mesmos números.

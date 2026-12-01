@@ -18,6 +18,12 @@ const Outreach = lazy(() =>
 const Problems = lazy(() =>
   import("@/pages/Problems").then((module) => ({ default: module.Problems })),
 );
+const Training = lazy(() =>
+  import("@/pages/Training").then((module) => ({ default: module.Training })),
+);
+const Finance = lazy(() =>
+  import("@/pages/Finance").then((module) => ({ default: module.Finance })),
+);
 const MapPage = lazy(() =>
   import("@/pages/MapPage").then((module) => ({ default: module.MapPage })),
 );
@@ -119,6 +125,22 @@ export default function App() {
           element={
             <Page>
               <Problems />
+            </Page>
+          }
+        />
+        <Route
+          path="treino"
+          element={
+            <Page>
+              <Training />
+            </Page>
+          }
+        />
+        <Route
+          path="financeiro"
+          element={
+            <Page>
+              <Finance />
             </Page>
           }
         />

@@ -29,9 +29,82 @@ export function getDb(): DatabaseSync {
 
 /** Aplica o DDL idempotente. */
 export function migrate(): void {
+  // Colunas novas precisam existir antes dos CREATE INDEX do schema em bancos antigos.
+  migrateProblemEngine();
   const schema = readFileSync(join(here, "schema.sql"), "utf8");
   getDb().exec(schema);
   migrateActionKinds();
+}
+
+function tableExists(table: string): boolean {
+  const row = getDb()
+    .prepare("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = ?")
+    .get(table) as unknown as { ok: number } | undefined;
+  return Boolean(row?.ok);
+}
+
+function ensureColumn(table: string, column: string, definition: string): void {
+  if (!tableExists(table)) return;
+  const columns = getDb().prepare(`PRAGMA table_info(${table})`).all() as unknown as {
+    name: string;
+  }[];
+  if (columns.some((item) => item.name === column)) return;
+  getDb().exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+}
+
+/**
+ * Expande o schema para o motor de problemas sem quebrar bancos antigos.
+ * Em banco novo, as tabelas já nascem completas e os ALTERs são ignorados.
+ */
+function migrateProblemEngine(): void {
+  const db = getDb();
+
+  ensureColumn("organizations", "modules_json", "TEXT");
+  ensureColumn("organizations", "billing_status", "TEXT NOT NULL DEFAULT 'trial'");
+  ensureColumn("organizations", "asaas_customer_id", "TEXT");
+  ensureColumn("organizations", "asaas_subscription_id", "TEXT");
+  ensureColumn("organizations", "billing_checkout_url", "TEXT");
+  ensureColumn("organizations", "trial_ends_at", "TEXT");
+  ensureColumn("organizations", "billing_started_at", "TEXT");
+  ensureColumn("actions", "subject_type", "TEXT NOT NULL DEFAULT 'student'");
+  ensureColumn("actions", "subject_id", "TEXT");
+
+  ensureColumn("assessments", "org_id", "TEXT");
+  ensureColumn("assessments", "professional", "TEXT");
+  ensureColumn("assessments", "next_due_at", "TEXT");
+  ensureColumn("assessments", "source", "TEXT NOT NULL DEFAULT 'seed'");
+  ensureColumn("assessments", "external_id", "TEXT");
+
+  ensureColumn("training_plans", "org_id", "TEXT");
+  ensureColumn("training_plans", "started_at", "TEXT");
+  ensureColumn("training_plans", "next_review_at", "TEXT");
+  ensureColumn("training_plans", "prescribed_sessions_per_week", "INTEGER");
+  ensureColumn("training_plans", "source", "TEXT NOT NULL DEFAULT 'seed'");
+  ensureColumn("training_plans", "external_id", "TEXT");
+
+  ensureColumn("payments", "org_id", "TEXT");
+  ensureColumn("payments", "method", "TEXT");
+  ensureColumn("payments", "external_id", "TEXT");
+  ensureColumn("payments", "source", "TEXT NOT NULL DEFAULT 'seed'");
+
+  if (tableExists("actions")) {
+    db.exec("UPDATE actions SET subject_id = student_id WHERE subject_id IS NULL");
+  }
+  if (tableExists("assessments")) {
+    db.exec(
+      "UPDATE assessments SET org_id = (SELECT org_id FROM students WHERE students.id = assessments.student_id) WHERE org_id IS NULL",
+    );
+  }
+  if (tableExists("training_plans")) {
+    db.exec(
+      "UPDATE training_plans SET org_id = (SELECT org_id FROM students WHERE students.id = training_plans.student_id) WHERE org_id IS NULL",
+    );
+  }
+  if (tableExists("payments")) {
+    db.exec(
+      "UPDATE payments SET org_id = (SELECT org_id FROM students WHERE students.id = payments.student_id) WHERE org_id IS NULL",
+    );
+  }
 }
 
 /**
@@ -61,13 +134,16 @@ function migrateActionKinds(): void {
          note           TEXT,
          created_by     TEXT NOT NULL,
          created_at     TEXT NOT NULL,
-         returned_at    TEXT
+         returned_at    TEXT,
+         subject_type   TEXT NOT NULL DEFAULT 'student',
+         subject_id     TEXT
        )`,
     );
     db.exec(
       `INSERT INTO actions_migrated
-         (id, org_id, student_id, risk_score_id, kind, outcome, note, created_by, created_at, returned_at)
-       SELECT id, org_id, student_id, risk_score_id, kind, outcome, note, created_by, created_at, returned_at
+         (id, org_id, student_id, risk_score_id, kind, outcome, note, created_by, created_at, returned_at, subject_type, subject_id)
+       SELECT id, org_id, student_id, risk_score_id, kind, outcome, note, created_by, created_at, returned_at,
+              COALESCE(subject_type, 'student'), COALESCE(subject_id, student_id)
          FROM actions`,
     );
     db.exec("DROP TABLE actions");
@@ -92,9 +168,20 @@ export function closeDb(): void {
 }
 
 const TABLES = [
+  "billing_events",
+  "problem_states",
   "email_log",
   "email_settings",
   "imports",
+  "payment_attempts",
+  "renegotiations",
+  "student_contracts",
+  "supplier_contracts",
+  "equipment_incidents",
+  "maintenance_events",
+  "maintenance_plans",
+  "equipment",
+  "class_waitlist",
   "actions",
   "risk_scores",
   "assessments",

@@ -281,7 +281,7 @@ export function Today() {
               <p className="mt-1 text-[12.5px] leading-snug text-ink-800">
                 <strong>{formatNumber(problems.data.summary.total)} problemas previstos</strong>
                 {" · "}
-                {formatBRL(problems.data.summary.impactCents)} em jogo
+                {formatBRL(problems.data.summary.impactCents)} de impacto estimado
                 {" · "}
                 {formatNumber(problems.data.summary.open)} exigem ação agora
               </p>
@@ -319,7 +319,7 @@ export function Today() {
                       <span className="font-semibold text-beam-700 tabular-nums">
                         {formatBRL(stats.valueAtRiskCents)}
                       </span>{" "}
-                      em mensalidades em jogo
+                      em valor projetado (2–3 mensalidades)
                     </>
                   }
                   icon={<TriangleAlert size={15} className="text-danger-500" aria-hidden="true" />}

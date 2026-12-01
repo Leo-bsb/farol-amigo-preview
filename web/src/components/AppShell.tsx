@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import type { SessionResponse } from "@shared/contracts";
+import type { ModuleId, SessionResponse } from "@shared/contracts";
+import { modulesForPlan } from "@shared/modules";
 import {
+  Dumbbell,
   ListChecks,
   LogOut,
   MailOpen,
@@ -13,6 +15,7 @@ import {
   Search,
   Settings2,
   Users,
+  Wallet,
 } from "lucide-react";
 import { Brand, BrandMark } from "@/components/Brand";
 import { cn } from "@/lib/cn";
@@ -31,6 +34,8 @@ const GROUPS = [
       { to: "/app/problemas", end: false, label: "Antecipação", icon: Radar },
       { to: "/app/alunos", end: false, label: "Alunos", icon: Users },
       { to: "/app/abordagem", end: false, label: "Abordagem", icon: MessageCircle },
+      { to: "/app/treino", end: false, label: "Treino", icon: Dumbbell, module: "training" as ModuleId },
+      { to: "/app/financeiro", end: false, label: "Financeiro", icon: Wallet, module: "receivables" as ModuleId },
     ],
   },
   {
@@ -52,6 +57,13 @@ export function AppShell({ session, onSignOut }: AppShellProps) {
   const location = useLocation();
   const [term, setTerm] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const enabledModules = new Set(org.modules ?? modulesForPlan(org.plan));
+  const visibleGroups = GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter(
+      (item) => !("module" in item) || enabledModules.has(item.module as ModuleId),
+    ),
+  })).filter((group) => group.items.length > 0);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -82,7 +94,7 @@ export function AppShell({ session, onSignOut }: AppShellProps) {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-5" aria-label="Navegação principal">
-          {GROUPS.map((group) => (
+          {visibleGroups.map((group) => (
             <div key={group.label} className="mb-6 last:mb-0">
               <p className="px-3 pb-2 font-mono text-[9px] uppercase tracking-[0.18em] text-ink-400">
                 {group.label}
@@ -220,7 +232,7 @@ export function AppShell({ session, onSignOut }: AppShellProps) {
           </div>
 
           <div className="flex gap-1 overflow-x-auto border-t border-ink-100 px-4 py-2 lg:hidden">
-            {GROUPS.flatMap((group) => group.items).map((item) => {
+            {visibleGroups.flatMap((group) => group.items).map((item) => {
               const Icon = item.icon;
               return (
                 <NavLink

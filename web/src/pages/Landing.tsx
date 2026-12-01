@@ -368,7 +368,7 @@ export function Landing() {
           </p>
           <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-end">
             <h2 className="font-display text-[36px] font-medium leading-[1.05] tracking-[-0.025em] text-ink-900 lg:text-[46px]">
-              Um aluno recuperado por mês
+              Recuperar um ou dois alunos
               <span className="block italic text-ink-600">paga o plano.</span>
             </h2>
             <p className="text-[12.5px] leading-relaxed text-ink-500 lg:pb-1">

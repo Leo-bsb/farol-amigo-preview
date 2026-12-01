@@ -53,8 +53,8 @@ router.post(
     const actionId = `act_${randomUUID()}`;
     db.prepare(
       `INSERT INTO actions
-         (id, org_id, student_id, risk_score_id, kind, outcome, note, created_by, created_at, returned_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, org_id, student_id, risk_score_id, kind, outcome, note, created_by, created_at, returned_at, subject_type, subject_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'student', ?)`,
     ).run(
       actionId,
       orgId,
@@ -66,6 +66,7 @@ router.post(
       "Gestor demo",
       createdAt,
       body.outcome === "returned" ? createdAt : null,
+      body.studentId,
     );
 
     const action = getActionRecord(orgId, actionId);
